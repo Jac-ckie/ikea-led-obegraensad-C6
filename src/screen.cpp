@@ -285,6 +285,30 @@ bool Screen_::setSignal(uint32_t khz, uint8_t strength, bool together, bool shou
 }
 #endif
 
+#ifdef ZIGBEE_MODE_ED
+void Screen_::showBeforeSetup(const uint16_t (&rows)[ROWS])
+{
+#ifdef ENABLE_STORAGE
+  storage.begin("led-wall");
+  buildPixelMap(storage.getUInt("rotation", 0) & 0x3);
+  storage.end();
+#else
+  buildPixelMap(0);
+#endif
+
+  digitalWrite(PIN_LATCH, LOW);
+  for (int idx = 0; idx < TOTAL_PIXELS; idx++)
+  {
+    const uint8_t pixel = pixelMap_[idx];
+    digitalWrite(PIN_DATA, (rows[pixel / COLS] >> (COLS - 1 - pixel % COLS)) & 1);
+    digitalWrite(PIN_CLOCK, HIGH);
+    digitalWrite(PIN_CLOCK, LOW);
+  }
+  digitalWrite(PIN_LATCH, HIGH);
+  digitalWrite(PIN_ENABLE, LOW);
+}
+#endif
+
 void Screen_::setPixelAtIndex(uint8_t index, uint8_t value, uint8_t brightness)
 {
   if (index >= COLS * ROWS)

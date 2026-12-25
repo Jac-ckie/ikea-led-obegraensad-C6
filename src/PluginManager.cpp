@@ -80,7 +80,19 @@ void PluginManager::renderPluginId(int pluginId)
 
 void PluginManager::activatePersistedPlugin()
 {
-  const int firstPluginId = plugins.at(0)->getId();
+  int firstPluginId = plugins.at(0)->getId();
+#ifdef ZIGBEE_MODE_ED
+  // the first plugin is an empty canvas: a new lamp paired with a hub would stay
+  // dark although it is on, start with one that shows something
+  for (Plugin *plugin : plugins)
+  {
+    if (!strcmp(plugin->getName(), "Stars"))
+    {
+      firstPluginId = plugin->getId();
+      break;
+    }
+  }
+#endif
 #ifdef ENABLE_STORAGE
   storage.begin("led-wall", true);
   persistedPluginId = storage.getInt("current-plugin", firstPluginId);

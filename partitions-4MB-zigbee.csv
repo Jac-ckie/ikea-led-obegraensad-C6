@@ -1,0 +1,9 @@
+# Two app slots of 1984K: WiFi and Zigbee together do not fit the 1856K slots
+# of partitions-4MB.csv. Uses the space of its spiffs partition, which the
+# firmware does not need. App partitions have to start at a multiple of 64K.
+# Name   ,Type ,SubType  ,Offset ,Size  ,Flags
+nvs      ,data ,nvs      ,36K    ,20K   ,
+otadata  ,data ,ota      ,56K    ,8K    ,
+app0     ,app  ,ota_0    ,64K    ,1984K ,
+app1     ,app  ,ota_1    ,2048K  ,1984K ,
+coredump ,data ,coredump ,4032K  ,64K   ,

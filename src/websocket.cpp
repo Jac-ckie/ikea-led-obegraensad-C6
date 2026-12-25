@@ -64,6 +64,9 @@ void sendInfo()
   JsonObject brightnessSchedule = jsonDocument["brightnessSchedule"].to<JsonObject>();
   ScheduledBrightness.writeToJson(brightnessSchedule);
   jsonDocument["scheduleActive"] = Scheduler.isActive;
+#ifdef ZIGBEE_MODE_ED
+  jsonDocument["zigbee"] = true; // shows the page for the hub colors
+#endif
 
   JsonArray scheduleArray = jsonDocument["schedule"].to<JsonArray>();
   for (const auto &item : Scheduler.getSchedule())

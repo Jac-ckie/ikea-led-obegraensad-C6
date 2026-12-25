@@ -91,6 +91,11 @@ public:
   void setPixelAtIndex(uint8_t index, uint8_t value, uint8_t brightness = MAX_BRIGHTNESS);
 
   void setup();
+#ifdef ZIGBEE_MODE_ED
+  // Shows a still picture, one bit per LED, while the start is blocked by the WiFi
+  // or Zigbee setup. Only before setup(), which hands the pins to the SPI.
+  void showBeforeSetup(const uint16_t (&rows)[ROWS]);
+#endif
 #ifdef CONFIG_IDF_TARGET_ESP32C6
   // How the panels are driven, for wires that do not carry the fast signal cleanly:
   // the clock in kHz and the strength of the pins, 0 (weak) to 3 (strong)

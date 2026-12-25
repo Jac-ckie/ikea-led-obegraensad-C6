@@ -56,7 +56,8 @@
 #define ENABLE_STORAGE
 #endif
 
-#ifdef ENABLE_SERVER
+// left out of the Zigbee build, there is no room for it in the flash
+#if defined(ENABLE_SERVER) && !defined(ZIGBEE_MODE_ED)
 // MQTT client with Home Assistant discovery, the broker is set in the Web GUI
 // (Settings → MQTT / Home Assistant). Remove to save flash and RAM.
 #define ENABLE_MQTT
