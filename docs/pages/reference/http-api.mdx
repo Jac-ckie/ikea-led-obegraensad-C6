@@ -247,8 +247,9 @@ parameters.
 
 | Request | Effect |
 | --- | --- |
-| `GET /api/zigbee` | Hub status, the six colors with their plugins, and the panel signal. |
+| `GET /api/zigbee` | Hub status, whether the display follows the hub, the six colors with their plugins, and the panel signal. |
 | `PATCH /api/zigbee?color=<0-5>&plugin=<id>` | Assign a plugin to a color. The number is its position in `colors` of `GET /api/zigbee`, `0` is white. Plugin `0` removes the assignment. |
+| `PATCH /api/zigbee/follow?enabled=<0\|1>` | Choose whether on/off and brightness of the hub control the display. |
 | `PATCH /api/zigbee/signal?khz=<2000-10000>&strength=<0-3>&together=<0\|1>` | Change how the panels are driven. |
 | `POST /api/zigbee/search` | Restart and look for a hub for two minutes. |
 | `POST /api/zigbee/reset` | Forget the Wi-Fi network and the hub, then restart. Color assignments are kept. |

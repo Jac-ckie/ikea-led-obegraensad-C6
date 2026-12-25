@@ -8,7 +8,8 @@ description: Wire a FireBeetle 2 ESP32-C6, flash it and pair the lamp with a Zig
 The ESP32-C6 has a Zigbee radio next to Wi-Fi. With the environment `firebeetle2-esp32c6-zigbee` the
 lamp joins a Zigbee hub as a color light:
 
-- **On/off and brightness** in the app of the hub control the display.
+- **On/off and brightness** in the app of the hub control the display. You can
+  [switch this off](#stop-following-the-hub).
 - **Six colors pick a plugin:** white, red, yellow, green, blue and pink. You choose which one on the
   **Hub Colors** page of the Web GUI.
 
@@ -113,6 +114,15 @@ vivid shade of each color, except for white.
 A color you pick also works while the [scheduler](https://ph1p.github.io/ikea-led-obegraensad/usage/scheduler)
 runs: with set times, its plugin stays until the next set time. The lamp only reacts to a changed
 color, not to another shade of the same one, so to return to the same one later, pick another color first.
+
+### Stop following the hub
+
+By default the display follows on/off and brightness from the app of your hub, and changes made in the
+Web GUI or with the button show up in that app. To control both only from the lamp, switch off
+**Follow on/off and brightness** on the **Hub Colors** page. The app then jumps back to the state of
+the lamp after about two seconds. Colors still pick plugins.
+
+While [Night Mode](https://ph1p.github.io/ikea-led-obegraensad/usage/brightness) is active, its brightness wins over the one from the hub.
 
 ## Status LED and BOOT button
 
