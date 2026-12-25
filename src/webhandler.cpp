@@ -177,6 +177,11 @@ void handleSetPlugin(AsyncWebServerRequest *request)
   int id = request->arg("id").toInt();
   if (pluginManager.setActivePluginById(id))
   {
+    if (!Scheduler.hold())
+    {
+      Scheduler.clearSchedule();
+    }
+    sendInfo();
     sendJsonSuccess(request, "Plugin set successfully");
   }
   else
@@ -346,21 +351,13 @@ void handleGetInfo(AsyncWebServerRequest *request)
 #ifdef ENABLE_MQTT
   jsonDocument["mqttConnected"] = mqttIsConnected();
 #endif
-  jsonDocument["scheduleActive"] = Scheduler.isActive;
+  Scheduler.writeToJson(jsonDocument.as<JsonObject>());
   jsonDocument["rssi"] = WiFi.RSSI();
   jsonDocument["uptime"] = millis() / 1000;
   jsonDocument["freeHeap"] = ESP.getFreeHeap();
   jsonDocument["ipAddress"] = WiFi.localIP().toString();
   jsonDocument["macAddress"] = WiFi.macAddress();
   jsonDocument["resetReason"] = getResetReason();
-
-  JsonArray scheduleArray = jsonDocument["schedule"].to<JsonArray>();
-  for (const auto &item : Scheduler.getSchedule())
-  {
-    JsonObject scheduleItem = scheduleArray.add<JsonObject>();
-    scheduleItem["pluginId"] = item.pluginId;
-    scheduleItem["duration"] = item.duration / 1000; // Convert milliseconds to seconds
-  }
 
   JsonArray plugins = jsonDocument["plugins"].to<JsonArray>();
 

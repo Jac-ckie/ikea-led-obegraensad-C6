@@ -47,7 +47,7 @@ void PluginManager::init()
 
 void PluginManager::renderPluginId(int pluginId)
 {
-  if (Scheduler.isActive)
+  if (Scheduler.isActive && !Scheduler.isHeld())
   {
     return;
   }

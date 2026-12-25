@@ -6,10 +6,19 @@ export enum SYSTEM_STATUS {
   LOADING = "loading",
 }
 
-export interface ScheduleItem {
+// a step of the rotation
+export interface ScheduleStep {
   pluginId: number;
   duration: number;
 }
+
+// switches at a time of day ("HH:MM") and stays until the next one
+export interface ScheduleTime {
+  pluginId: number;
+  time: string;
+}
+
+export type ScheduleItem = ScheduleStep | ScheduleTime;
 
 export type BrightnessSchedule = {
   enabled: boolean;
@@ -31,6 +40,8 @@ export interface StoreActions {
   setLeds: (leds: number[]) => void;
   setSystemStatus: (systemStatus: SYSTEM_STATUS) => void;
   setSchedule: (items: ScheduleItem[]) => void;
+  setScheduleTime: (time: string | null) => void;
+  setScheduleHeld: (held: boolean) => void;
   setArtnetUniverse: (artnetUniverse: number) => void;
   setGOLDelay: (GOLDelay: number) => void;
   setLivePreview: (enabled: boolean) => void;
@@ -55,6 +66,10 @@ export interface Store {
   connectionState: () => number;
   connectionStatus?: string;
   schedule: ScheduleItem[];
+  // the set time in effect, null without one or while the lamp waits for its clock
+  scheduleTime: string | null;
+  // a plugin picked by hand stays until the next set time
+  scheduleHeld: boolean;
   livePreview: boolean;
   power: boolean;
   // only firmware built with Zigbee reports it

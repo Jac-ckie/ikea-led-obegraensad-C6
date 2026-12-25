@@ -66,6 +66,8 @@ const [mainStore, setStore] = createStore<Store>({
   connectionState: wsState,
   connectionStatus: connectionStatus[0],
   schedule: [],
+  scheduleTime: null,
+  scheduleHeld: false,
   livePreview: readLivePreview(),
   power: true,
   zigbee: false,
@@ -92,6 +94,8 @@ const actions: StoreActions = {
   setLeds: set("leds"),
   setSystemStatus: set("systemStatus"),
   setSchedule: set("schedule"),
+  setScheduleTime: set("scheduleTime"),
+  setScheduleHeld: set("scheduleHeld"),
   setPower: set("power"),
   setZigbee: set("zigbee"),
   setLivePreview: (enabled) => {
@@ -209,6 +213,12 @@ export const StoreProvider = (props?: { value?: Store; children?: JSX.Element })
           if (isValidBoolean(json.scheduleActive)) {
             actions.setIsActiveScheduler(json.scheduleActive);
           }
+
+          if (isValidBoolean(json.scheduleHeld)) {
+            actions.setScheduleHeld(json.scheduleHeld);
+          }
+
+          actions.setScheduleTime(typeof json.scheduleTime === "string" ? json.scheduleTime : null);
 
           if (isValidArray(json.schedule)) {
             actions.setSchedule(json.schedule as ScheduleItem[]);
