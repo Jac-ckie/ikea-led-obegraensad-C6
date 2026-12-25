@@ -315,8 +315,9 @@ void storeColors()
 
 void showPlugin(uint8_t pluginId)
 {
-  // a manual pick stops the schedule, like the button and the Web GUI do
-  if (Scheduler.isActive)
+  // a manual pick stops the schedule or, with set times, holds it until the next one, like
+  // the button and the Web GUI do
+  if (Scheduler.isActive && !Scheduler.hold())
   {
     Scheduler.stop();
   }

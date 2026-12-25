@@ -23,8 +23,6 @@ private:
   bool initialized_ = false;
 
   void persist();
-  static bool parseTime(const String &value, uint16_t &minutes);
-  static String formatTime(uint16_t minutes);
 
 public:
   enum class ConfigureStatus
@@ -35,6 +33,10 @@ public:
   };
 
   static BrightnessSchedule &getInstance();
+
+  // "HH:MM" to minutes since midnight and back
+  static bool parseTime(const String &value, uint16_t &minutes);
+  static String formatTime(uint16_t minutes);
 
   BrightnessSchedule(const BrightnessSchedule &) = delete;
   BrightnessSchedule &operator=(const BrightnessSchedule &) = delete;

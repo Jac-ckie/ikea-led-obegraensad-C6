@@ -63,18 +63,10 @@ void sendInfo()
   jsonDocument["brightness"] = Screen.getCurrentBrightness();
   JsonObject brightnessSchedule = jsonDocument["brightnessSchedule"].to<JsonObject>();
   ScheduledBrightness.writeToJson(brightnessSchedule);
-  jsonDocument["scheduleActive"] = Scheduler.isActive;
+  Scheduler.writeToJson(jsonDocument.as<JsonObject>());
 #ifdef ZIGBEE_MODE_ED
   jsonDocument["zigbee"] = true; // shows the page for the hub colors
 #endif
-
-  JsonArray scheduleArray = jsonDocument["schedule"].to<JsonArray>();
-  for (const auto &item : Scheduler.getSchedule())
-  {
-    JsonObject scheduleItem = scheduleArray.add<JsonObject>();
-    scheduleItem["pluginId"] = item.pluginId;
-    scheduleItem["duration"] = item.duration / 1000; // Convert milliseconds to seconds
-  }
 
   JsonArray plugins = jsonDocument["plugins"].to<JsonArray>();
 
@@ -197,7 +189,10 @@ void onWsEvent(AsyncWebSocket *server,
           {
             int pluginId = wsRequest["plugin"];
 
-            Scheduler.clearSchedule();
+            if (!Scheduler.hold())
+            {
+              Scheduler.clearSchedule();
+            }
             // no sendInfo() here: on ESP32 the switch is only queued, so it
             // would broadcast the old plugin; the switch itself sends info
             pluginManager.setActivePluginById(pluginId);

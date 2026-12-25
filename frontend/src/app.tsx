@@ -163,7 +163,9 @@ export const App: Component = () => {
           <span class="relative inline-flex size-2 rounded-full bg-emerald-400" />
         </span>
         <span class="truncate">
-          {store.isActiveScheduler ? "Scheduler running" : (activePlugin()?.name ?? "—")}
+          {store.isActiveScheduler && !store.scheduleTime
+            ? "Scheduler running"
+            : (activePlugin()?.name ?? "—")}
         </span>
       </div>
       <div class="flex items-center gap-2">

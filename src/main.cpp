@@ -271,7 +271,10 @@ void pressHandler(BfButton *btn, BfButton::press_pattern_t pattern)
     }
     else if (currentStatus != LOADING)
     {
-      Scheduler.clearSchedule();
+      if (!Scheduler.hold())
+      {
+        Scheduler.clearSchedule();
+      }
       pluginManager.activateNextPlugin();
     }
     break;

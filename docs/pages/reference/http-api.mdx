@@ -74,6 +74,8 @@ curl "http://<device-ip>/api/info"
   },
   "mqttConnected": true,
   "scheduleActive": false,
+  "scheduleHeld": false,
+  "scheduleTime": null,
   "rssi": -58,
   "uptime": 3600,
   "freeHeap": 180000,
@@ -96,7 +98,9 @@ curl "http://<device-ip>/api/info"
 | `brightnessSchedule` | See [Brightness](/usage/brightness#scheduled-brightness). `active` is `true` inside the window. |
 | `mqttConnected` | Only in builds with `ENABLE_MQTT`. |
 | `scheduleActive` | `true` while the plugin schedule runs. |
-| `schedule` | Plugin schedule, `duration` in seconds. |
+| `scheduleHeld` | `true` while a plugin picked by hand stays until the next set time. |
+| `scheduleTime` | Set time in effect as `HH:MM`, `null` if there is none or the clock is not set yet. |
+| `schedule` | [Plugin schedule](#plugin-schedule): rotation steps with `duration` in seconds, then set times with `time`. |
 | `uptime` | Seconds since boot. |
 | `resetReason` | On ESP32: `poweron`, `external`, `software`, `panic`, `int_wdt`, `task_wdt`, `wdt`, `deepsleep`, `brownout`, `sdio` or `unknown`. On ESP8266 the text of the SDK. |
 | `plugins` | All plugins with ID and name. |
@@ -195,15 +199,17 @@ See [Messages](/usage/messages) for how messages are shown.
 
 ## Plugin schedule
 
-`POST /api/schedule` with the form field `schedule`, a JSON array of `pluginId` and `duration` in
-seconds. The schedule starts immediately.
+`POST /api/schedule` with the form field `schedule`, a JSON array. Each entry has a `pluginId`
+and either a `duration` in seconds (a rotation step) or a `time` as `HH:MM` (a set time). A set time
+with the `pluginId` `0` starts the rotation. The schedule starts immediately.
 
 ```bash
 curl -X POST "http://<device-ip>/api/schedule" \
   --data-urlencode 'schedule=[{"pluginId":34,"duration":60},{"pluginId":37,"duration":30}]'
 ```
 
-An invalid schedule returns `400` with `Schedule cannot be set`.
+An invalid schedule returns `400` with `Schedule cannot be set` and changes nothing. That includes
+an invalid `time`, two entries with the same `time`, and a set time that starts an empty rotation.
 
 | Endpoint | Success | Error |
 | --- | --- | --- |

@@ -357,8 +357,9 @@ void handlePlugin(const String &payload)
     return;
   }
 
-  // a manual pick stops the schedule, like the button and the Web GUI do
-  if (Scheduler.isActive)
+  // a manual pick stops the schedule or, with set times, holds it until the next one, like
+  // the button and the Web GUI do
+  if (Scheduler.isActive && !Scheduler.hold())
   {
     Scheduler.stop();
   }
@@ -466,7 +467,7 @@ void onMessage(char *topic, uint8_t *data, unsigned int length)
   }
   else if (command == "next/set")
   {
-    if (Scheduler.isActive)
+    if (Scheduler.isActive && !Scheduler.hold())
     {
       Scheduler.stop();
     }

@@ -45,7 +45,7 @@ value per pixel, row by row. Send `live-preview` with `enabled: false` to stop t
 | Event | Fields | Description |
 | --- | --- | --- |
 | `info` | | Request an `info` event. |
-| `plugin` | `plugin`: ID | Activate a plugin. Stops the plugin schedule, the stored schedule is kept. |
+| `plugin` | `plugin`: ID | Activate a plugin. Stops the plugin schedule or, with set times, pauses it until the next one. The stored schedule is kept. |
 | `persist-plugin` | | Start the active plugin after boot. |
 | `rotate` | `direction`: `left` or `right` | Rotate by 90°. |
 | `brightness` | `brightness`: `0`–`255` | Set the base brightness. |

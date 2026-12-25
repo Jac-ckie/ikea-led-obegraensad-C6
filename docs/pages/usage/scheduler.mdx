@@ -1,29 +1,43 @@
 ---
 title: Plugin scheduler
-description: Rotate through plugins on a timer.
+description: Switch plugins at set times or rotate through them on a timer.
 ---
 
 # Plugin scheduler
 
-The scheduler switches between plugins in a loop. Each entry has a plugin and a duration in seconds.
-When the last entry ends, the schedule starts again with the first.
+The scheduler changes plugins in two ways, which you can combine:
+
+- **Set times** start a plugin at a time of day, every day. It stays until the next set time. Before
+  the first set time of a day, the last one of the day before still applies.
+- **Rotation** switches between plugins in a loop. Each step has a plugin and a duration in seconds.
+
+With set times, the rotation runs only when one of them starts it: choose **Rotation** instead of a
+plugin. For example, `08:00` Big Clock, `18:00` Rotation, `23:00` Stars.
+
+Set times need the network time and use the [time zone](/reference/configuration) from the settings.
+Until the clock is set after a start, the lamp shows its startup plugin.
 
 ## In the Web GUI
 
-Open **Scheduler**, add entries, choose a plugin and a duration for each, and save. The schedule
-starts immediately. Use the controls on the page to stop, start or clear it.
+Open **Scheduler**, add set times, rotation steps or both, and press **Start scheduler**. Stop the
+schedule to change it.
 
-To start the schedule automatically after a reboot, enable **Settings → Startup → Start plugin
-schedule on boot**.
+A running schedule continues after a reboot.
 
-## What stops the schedule
+## When you pick a plugin yourself
 
-Any manual plugin change stops a running schedule:
+You can pick a plugin with:
 
 - a short press on the button,
-- choosing a plugin in the Web GUI,
+- the Web GUI,
 - the `plugin` WebSocket event or `PATCH /api/plugin`,
-- the MQTT `plugin/set` and `next/set` topics.
+- the MQTT `plugin/set` and `next/set` topics,
+- a color in the app of your hub, on lamps with Zigbee.
+
+**With set times**, your plugin stays until the next set time, then the schedule continues. **Resume
+now** on the Scheduler page continues it right away.
+
+**With only a rotation**, the schedule stops.
 
 Start it again with `GET /api/schedule/start`, the **Plugin schedule** switch in Home Assistant, or
 the Web GUI.
@@ -35,6 +49,14 @@ Set a schedule. The form field `schedule` contains a JSON array:
 ```bash
 curl -X POST "http://<device-ip>/api/schedule" \
   --data-urlencode 'schedule=[{"pluginId":34,"duration":60},{"pluginId":37,"duration":30},{"pluginId":8,"duration":20}]'
+```
+
+An entry with `time` instead of `duration` is a set time, in 24-hour format with leading zeros. The
+`pluginId` `0` starts the rotation:
+
+```bash
+curl -X POST "http://<device-ip>/api/schedule" \
+  --data-urlencode 'schedule=[{"pluginId":34,"time":"08:00"},{"pluginId":0,"time":"18:00"},{"pluginId":37,"duration":30},{"pluginId":8,"duration":20}]'
 ```
 
 Control it:
