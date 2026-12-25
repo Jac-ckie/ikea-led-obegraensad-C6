@@ -25,6 +25,14 @@
 #define PIN_CLOCK 7
 #define PIN_LATCH 6
 #define PIN_BUTTON 4
+#elif defined(CONFIG_IDF_TARGET_ESP32C6)
+// Labels of the FireBeetle 2 ESP32-C6: D7, MOSI, SCK, D3, D6. On the C6 the
+// flash sits on GPIO24-30; GPIO4/5/8/9/15 are strapping, 12/13 native USB.
+#define PIN_ENABLE 18
+#define PIN_DATA 22
+#define PIN_CLOCK 23
+#define PIN_LATCH 14
+#define PIN_BUTTON 1
 #elif defined(ESP32)
 #define PIN_ENABLE 26
 #define PIN_DATA 27
@@ -48,7 +56,8 @@
 #define ENABLE_STORAGE
 #endif
 
-#ifdef ENABLE_SERVER
+// left out of the Zigbee build, there is no room for it in the flash
+#if defined(ENABLE_SERVER) && !defined(ZIGBEE_MODE_ED)
 // MQTT client with Home Assistant discovery, the broker is set in the Web GUI
 // (Settings → MQTT / Home Assistant). Remove to save flash and RAM.
 #define ENABLE_MQTT

@@ -74,6 +74,8 @@ curl "http://<device-ip>/api/info"
   },
   "mqttConnected": true,
   "scheduleActive": false,
+  "scheduleHeld": false,
+  "scheduleTime": null,
   "rssi": -58,
   "uptime": 3600,
   "freeHeap": 180000,
@@ -96,7 +98,9 @@ curl "http://<device-ip>/api/info"
 | `brightnessSchedule` | See [Brightness](/usage/brightness#scheduled-brightness). `active` is `true` inside the window. |
 | `mqttConnected` | Only in builds with `ENABLE_MQTT`. |
 | `scheduleActive` | `true` while the plugin schedule runs. |
-| `schedule` | Plugin schedule, `duration` in seconds. |
+| `scheduleHeld` | `true` while a plugin picked by hand stays until the next set time. |
+| `scheduleTime` | Set time in effect as `HH:MM`, `null` if there is none or the clock is not set yet. |
+| `schedule` | [Plugin schedule](#plugin-schedule): rotation steps with `duration` in seconds, then set times with `time`. |
 | `uptime` | Seconds since boot. |
 | `resetReason` | On ESP32: `poweron`, `external`, `software`, `panic`, `int_wdt`, `task_wdt`, `wdt`, `deepsleep`, `brownout`, `sdio` or `unknown`. On ESP8266 the text of the SDK. |
 | `plugins` | All plugins with ID and name. |
@@ -195,15 +199,17 @@ See [Messages](/usage/messages) for how messages are shown.
 
 ## Plugin schedule
 
-`POST /api/schedule` with the form field `schedule`, a JSON array of `pluginId` and `duration` in
-seconds. The schedule starts immediately.
+`POST /api/schedule` with the form field `schedule`, a JSON array. Each entry has a `pluginId`
+and either a `duration` in seconds (a rotation step) or a `time` as `HH:MM` (a set time). A set time
+with the `pluginId` `0` starts the rotation. The schedule starts immediately.
 
 ```bash
 curl -X POST "http://<device-ip>/api/schedule" \
   --data-urlencode 'schedule=[{"pluginId":34,"duration":60},{"pluginId":37,"duration":30}]'
 ```
 
-An invalid schedule returns `400` with `Schedule cannot be set`.
+An invalid schedule returns `400` with `Schedule cannot be set` and changes nothing. That includes
+an invalid `time`, two entries with the same `time`, and a set time that starts an empty rotation.
 
 | Endpoint | Success | Error |
 | --- | --- | --- |
@@ -233,6 +239,22 @@ curl "http://<device-ip>/api/storage/clear"
 Known issue: on builds without `ENABLE_STORAGE` (ESP8266) this endpoint does not send a response,
 so clients wait until their timeout.
 :::
+
+## Zigbee
+
+Only on the [Zigbee build](/getting-started/esp32-c6-zigbee) for the ESP32-C6. Parameters are query
+parameters.
+
+| Request | Effect |
+| --- | --- |
+| `GET /api/zigbee` | Hub status, received colors with their plugins, and the panel signal. |
+| `PATCH /api/zigbee?mode=<mode>&a=<a>&b=<b>&plugin=<id>` | Assign a plugin to a received color. Take `mode`, `a` and `b` from `GET /api/zigbee`. Plugin `0` removes the assignment. A color in a group changes the whole group. |
+| `POST /api/zigbee/group?colors=<mode>-<a>-<b>,…` | Put two or more colors in a group with one plugin. |
+| `POST /api/zigbee/ungroup?colors=<mode>-<a>-<b>,…` | Take colors out of their group. They keep their plugin. |
+| `POST /api/zigbee/remove?colors=<mode>-<a>-<b>,…` | Remove colors from the list. |
+| `PATCH /api/zigbee/signal?khz=<2000-10000>&strength=<0-3>&together=<0\|1>` | Change how the panels are driven. |
+| `POST /api/zigbee/search` | Restart and look for a hub for two minutes. |
+| `POST /api/zigbee/reset` | Forget the Wi-Fi network and the hub, then restart. Color assignments are kept. |
 
 ## Firmware update
 

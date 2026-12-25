@@ -80,6 +80,7 @@
 #include "screen.h"
 #include "secrets.h"
 #include "websocket.h"
+#include "zigbee_light.h"
 
 BfButton btn(BfButton::STANDALONE_DIGITAL, PIN_BUTTON, true, LOW);
 
@@ -132,6 +133,48 @@ void applyDnsOverride()
 #endif
 }
 
+#ifdef ZIGBEE_MODE_ED
+void connectToWiFi()
+{
+  WiFi.setHostname(WIFI_HOSTNAME);
+  // with several access points the first one found can be a weak one
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
+
+  if (!connectKnownWiFi())
+  {
+    showPortalStatus();
+    WiFi.mode(WIFI_OFF);
+    wifiManager.setHostname(WIFI_HOSTNAME);
+    wifiManager.setConnectRetries(3);
+    wifiManager.setConnectTimeout(15);
+    wifiManager.setConfigPortalTimeout(180);
+    wifiManager.setAPClientCheck(true); // stays open while a phone is connected
+    Serial.println("Opening the WiFi setup portal " WIFI_MANAGER_SSID);
+    if (wifiManager.startConfigPortal(WIFI_MANAGER_SSID))
+    {
+      finishWiFiSetup();
+    }
+    // The web server of the portal interferes with ours. Without a new WiFi this
+    // tries the stored one again, the router may just have been off.
+    Serial.println("WiFi setup portal closed - rebooting");
+    delay(500);
+    ESP.restart();
+  }
+
+  if (MDNS.begin(WIFI_HOSTNAME))
+  {
+    MDNS.addService("http", "tcp", 80);
+    MDNS.setInstanceName(WIFI_HOSTNAME);
+  }
+  else
+  {
+    Serial.println("Could not start mDNS!");
+  }
+  applyDnsOverride();
+  lastConnectionAttempt = millis();
+}
+#else
 void connectToWiFi()
 {
   // if a WiFi setup AP was started, reboot is required to clear routes
@@ -185,6 +228,7 @@ void connectToWiFi()
 
   lastConnectionAttempt = millis();
 }
+#endif
 
 // Holding the button while powering on for WIFI_RESET_HOLD_MS clears the
 // stored WiFi credentials, so the WiFiManager setup portal starts afterwards.
@@ -209,6 +253,9 @@ void checkWiFiResetOnBoot()
 
   Serial.println("Resetting WiFi settings");
   wifiManager.resetSettings();
+#ifdef ZIGBEE_MODE_ED
+  setWiFiKnown(false);
+#endif
 }
 
 void pressHandler(BfButton *btn, BfButton::press_pattern_t pattern)
@@ -224,7 +271,10 @@ void pressHandler(BfButton *btn, BfButton::press_pattern_t pattern)
     }
     else if (currentStatus != LOADING)
     {
-      Scheduler.clearSchedule();
+      if (!Scheduler.hold())
+      {
+        Scheduler.clearSchedule();
+      }
       pluginManager.activateNextPlugin();
     }
     break;
@@ -279,6 +329,9 @@ void baseSetup()
 // server
 #ifdef ENABLE_SERVER
   checkWiFiResetOnBoot();
+#ifdef ZIGBEE_MODE_ED
+  startZigbee();
+#endif
   connectToWiFi();
 
   // set time server using config values
@@ -429,6 +482,9 @@ void setup()
                           1,
                           &screenDrawingTaskHandle,
                           0);
+#ifdef ZIGBEE_MODE_ED
+  startZigbeeTask();
+#endif
 }
 #endif
 #ifdef ESP8266
@@ -464,7 +520,18 @@ void loop()
     if (currentMillis - lastConnectionAttempt >= reconnectionBackoff)
     {
       Serial.println("WiFi disconnected, attempting reconnection...");
+#ifdef ZIGBEE_MODE_ED
+      // connectToWiFi() switches the radio off and on, which disturbs Zigbee
+      // ends an attempt that is still running, a second one next to it is refused
+      WiFi.disconnect();
+      delay(200);
+      WiFi.STA.connect();
+      lastConnectionAttempt = millis();
+      // a scan of all channels takes a while next to Zigbee
+      reconnectionBackoff = max(reconnectionBackoff, 15000UL);
+#else
       connectToWiFi();
+#endif
 
       // Exponential backoff: double the wait time, up to max
       reconnectionAttempts++;

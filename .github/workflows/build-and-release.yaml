@@ -73,7 +73,7 @@ jobs:
     continue-on-error: true
     strategy:
       matrix:
-        environment: [nodemcuv2, d1_mini, d1_mini_pro-ota, ESP32-wemos, esp32c3, esp32s3]
+        environment: [nodemcuv2, d1_mini, d1_mini_pro-ota, ESP32-wemos, esp32c3, esp32s3, firebeetle2-esp32c6, firebeetle2-esp32c6-zigbee]
         include:
           - environment: nodemcuv2
             artifact_name: nodemcuv2_firmware
@@ -87,6 +87,10 @@ jobs:
             artifact_name: esp32c3_firmware
           - environment: esp32s3
             artifact_name: esp32s3_firmware
+          - environment: firebeetle2-esp32c6
+            artifact_name: firebeetle2-esp32c6_firmware
+          - environment: firebeetle2-esp32c6-zigbee
+            artifact_name: firebeetle2-esp32c6-zigbee_firmware
 
     steps:
       - name: Checkout Repository

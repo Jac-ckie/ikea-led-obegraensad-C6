@@ -55,6 +55,13 @@ private:
   static void onScreenTimer();
   void _render();
   void buildPixelMap(uint8_t rotation);
+#ifdef CONFIG_IDF_TARGET_ESP32C6
+  uint32_t signalKhz_ = DEFAULT_SIGNAL_KHZ;
+  uint8_t signalStrength_ = DEFAULT_SIGNAL_STRENGTH;
+  volatile bool switchTogether_ = false;
+  // clock register value the timer has to apply, 0 if there is none
+  volatile uint32_t newClock_ = 0;
+#endif
 
 public:
   static Screen_ &getInstance();
@@ -84,6 +91,25 @@ public:
   void setPixelAtIndex(uint8_t index, uint8_t value, uint8_t brightness = MAX_BRIGHTNESS);
 
   void setup();
+#ifdef ZIGBEE_MODE_ED
+  // Shows a still picture, one bit per LED, while the start is blocked by the WiFi
+  // or Zigbee setup. Only before setup(), which hands the pins to the SPI.
+  void showBeforeSetup(const uint16_t (&rows)[ROWS]);
+#endif
+#ifdef CONFIG_IDF_TARGET_ESP32C6
+  // How the panels are driven, for wires that do not carry the fast signal cleanly:
+  // the clock in kHz and the strength of the pins, 0 (weak) to 3 (strong)
+  static constexpr uint32_t DEFAULT_SIGNAL_KHZ = 2000;
+  // weaker pins left single LEDs flickering on a real lamp, at any speed
+  static constexpr uint8_t DEFAULT_SIGNAL_STRENGTH = 3;
+  uint32_t getSignalSpeed() const { return signalKhz_; }
+  uint8_t getSignalStrength() const { return signalStrength_; }
+  // Dimmed LEDs normally take turns, which keeps the current even. If they switch
+  // together instead, a black and white picture is always sent unchanged or empty.
+  bool isSwitchingTogether() const { return switchTogether_; }
+  // returns false if a value is out of range
+  bool setSignal(uint32_t khz, uint8_t strength, bool together, bool shouldStore = false);
+#endif
 
   // hands the current render buffer to the display, call after a frame is drawn;
   // cheap when nothing changed

@@ -87,8 +87,8 @@ lamps. Check the device page for the actual IDs.
 | Entity | Entity ID | Discovery component / object | Description |
 | --- | --- | --- | --- |
 | Display (light) | `light.obegraensad_display` | `light` / `display` | Power and brightness (0–255). Turning it off blanks the display, the plugin keeps running. |
-| Plugin (select) | `select.obegraensad_plugin` | `select` / `plugin` | Active plugin, by name. Selecting one stops the plugin schedule. |
-| Next plugin (button) | `button.obegraensad_next_plugin` | `button` / `next_plugin` | Switch to the next plugin. Stops the plugin schedule. |
+| Plugin (select) | `select.obegraensad_plugin` | `select` / `plugin` | Active plugin, by name. Selecting one stops the plugin schedule or, with set times, pauses it until the next one. |
+| Next plugin (button) | `button.obegraensad_next_plugin` | `button` / `next_plugin` | Switch to the next plugin. Affects the plugin schedule like the select. |
 | Plugin schedule (switch) | `switch.obegraensad_plugin_schedule` | `switch` / `plugin_schedule` | Start or stop the [plugin schedule](/usage/scheduler). Turning it on does nothing if no schedule is stored. |
 | Scheduled brightness (switch) | `switch.obegraensad_scheduled_brightness` | `switch` / `scheduled_brightness` | Enable or disable [scheduled brightness](/usage/brightness#scheduled-brightness). Configuration entity. |
 | Rotation (select) | `select.obegraensad_rotation` | `select` / `rotation` | `0`, `90`, `180` or `270`. Configuration entity. |

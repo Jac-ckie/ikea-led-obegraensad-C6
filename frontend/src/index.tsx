@@ -8,6 +8,7 @@ import { Creator } from "./creator";
 import { useHash } from "./hooks/useHash";
 import Scheduler from "./scheduler";
 import Settings from "./settings";
+import Zigbee from "./zigbee";
 
 const Router = () => {
   const hash = useHash();
@@ -24,6 +25,9 @@ const Router = () => {
         </Match>
         <Match when={location() === "/settings"}>
           <Settings />
+        </Match>
+        <Match when={location() === "/zigbee"}>
+          <Zigbee />
         </Match>
       </Switch>
     </div>

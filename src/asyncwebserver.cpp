@@ -1,6 +1,7 @@
 #include "asyncwebserver.h"
 #include "messages.h"
 #include "webhandler.h"
+#include "zigbee_light.h"
 
 #ifdef ENABLE_SERVER
 
@@ -59,6 +60,10 @@ void initWebServer()
       nullptr,
       handleSetConfigBody);
   server.on("/api/config/reset", HTTP_POST, handleResetConfig);
+
+#ifdef ZIGBEE_MODE_ED
+  initZigbeeWeb(server);
+#endif
 
   server.begin();
 }

@@ -15,15 +15,16 @@ address in any browser on the same network. The interface talks to the device ov
 | --- | --- |
 | **Display** | Live preview of the matrix, plugin selection, rotation, brightness, night mode and plugin-specific options. Draw directly on the matrix when the **Draw** plugin is active. |
 | **Animation Creator** | Draw frames, set the frame delay and upload the animation to the **Animation** plugin. |
-| **Scheduler** | Build a [plugin schedule](/usage/scheduler) that rotates through plugins. |
+| **Scheduler** | Build a [plugin schedule](/usage/scheduler) that switches plugins at set times or rotates through them. |
 | **Settings** | Weather location, NTP server, time zone, startup behaviour and [MQTT / Home Assistant](/integrations/home-assistant). |
+| **Hub Colors** | Assign plugins to the colors of a Zigbee hub. Only on the [Zigbee build](/getting-started/esp32-c6-zigbee). |
 | **Firmware Update** | Opens the [OTA update](/getting-started/ota) page at `/update`. |
 
 ## Display page
 
 The sidebar on the **Display** page contains:
 
-- **Display Mode**: choose the active plugin. Picking a plugin stops a running schedule.
+- **Display Mode**: choose the active plugin. With set times in the schedule, it stays until the next one.
 - **Rotation**: rotate the image by 0°, 90°, 180° or 270°.
 - **Brightness**: the base brightness from 0 to 255.
 - **Night Mode**: [scheduled brightness](/usage/brightness) for a time window.
@@ -58,7 +59,7 @@ On ESP8266 the settings are lost after a reboot. See [ESP8266 limitations](/gett
 
 | Action | Effect |
 | --- | --- |
-| Short press | Next plugin. Stops a running schedule. |
+| Short press | Next plugin. Stops a running schedule or, with set times, pauses it until the next one. |
 | Long press (1 s) | Load the plugin that was saved as the startup plugin. |
 | Press while the display is off | Turn the display back on. |
 | Hold for 5 s while plugging in | [Reset Wi-Fi credentials](/getting-started/wifi#resetting-wi-fi-credentials). |

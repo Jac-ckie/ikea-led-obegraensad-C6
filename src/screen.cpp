@@ -1,6 +1,13 @@
 #include "screen.h"
 #include "constants.h"
 #include <SPI.h>
+#ifdef CONFIG_IDF_TARGET_ESP32C6
+#include <esp_intr_alloc.h>
+#include <esp_rom_sys.h>
+#include <soc/interrupts.h>
+#include <soc/spi_reg.h>
+#include <soc/spi_struct.h>
+#endif
 #include <algorithm>
 #ifdef ESP32
 #include "hal/gpio_ll.h"
@@ -176,6 +183,10 @@ void Screen_::persist()
 }
 // STORAGE END
 
+#ifdef CONFIG_IDF_TARGET_ESP32C6
+static void onFrameSent(void *);
+#endif
+
 void Screen_::setup()
 {
 #ifdef ENABLE_STORAGE
@@ -220,11 +231,83 @@ void Screen_::setup()
   SPI.begin(PIN_CLOCK, -1, PIN_DATA, -1); // SCLK, MISO, MOSI, SS (-1 for unused pins)
   SPI.beginTransaction(SPISettings(10000000, MSBFIRST, SPI_MODE0));
 
+#ifdef CONFIG_IDF_TARGET_ESP32C6
+  GPSPI2.ms_dlen.ms_data_bitlen = TOTAL_PIXELS - 1;
+  GPSPI2.dma_int_clr.val = SPI_TRANS_DONE_INT_CLR;
+  if (esp_intr_alloc(ETS_GSPI2_INTR_SOURCE, ESP_INTR_FLAG_IRAM, onFrameSent, NULL, NULL) == ESP_OK)
+  {
+    GPSPI2.dma_int_ena.val = SPI_TRANS_DONE_INT_ENA;
+  }
+  storage.begin("led-wall", true);
+  const uint32_t khz = storage.getUInt("signal-khz", DEFAULT_SIGNAL_KHZ);
+  const uint8_t strength = storage.getUChar("signal-drive", DEFAULT_SIGNAL_STRENGTH);
+  const bool together = storage.getBool("signal-sync", false);
+  storage.end();
+  if (!setSignal(khz, strength, together))
+  {
+    setSignal(DEFAULT_SIGNAL_KHZ, DEFAULT_SIGNAL_STRENGTH, false);
+  }
+#endif
+
   hw_timer_t *Screen_timer = timerBegin(1000000);
   timerAttachInterrupt(Screen_timer, &onScreenTimer);
   timerAlarm(Screen_timer, TIMER_INTERVAL_US, true, 0);
 #endif
 }
+
+#ifdef CONFIG_IDF_TARGET_ESP32C6
+bool Screen_::setSignal(uint32_t khz, uint8_t strength, bool together, bool shouldStore)
+{
+  // a frame has to be out before the next timer tick
+  if (khz < 2000 || khz > 10000 || strength > 3)
+  {
+    return false;
+  }
+  signalKhz_ = khz;
+  signalStrength_ = strength;
+  switchTogether_ = together;
+  for (const int pin : {PIN_CLOCK, PIN_DATA, PIN_LATCH})
+  {
+    gpio_set_drive_capability((gpio_num_t)pin, (gpio_drive_cap_t)strength);
+  }
+  newClock_ = spiFrequencyToClockDiv(SPI.bus(), khz * 1000);
+  if (shouldStore)
+  {
+    // called by the web server task, do not share the global object
+    Preferences preferences;
+    preferences.begin("led-wall");
+    preferences.putUInt("signal-khz", khz);
+    preferences.putUChar("signal-drive", strength);
+    preferences.putBool("signal-sync", together);
+    preferences.end();
+  }
+  return true;
+}
+#endif
+
+#ifdef ZIGBEE_MODE_ED
+void Screen_::showBeforeSetup(const uint16_t (&rows)[ROWS])
+{
+#ifdef ENABLE_STORAGE
+  storage.begin("led-wall");
+  buildPixelMap(storage.getUInt("rotation", 0) & 0x3);
+  storage.end();
+#else
+  buildPixelMap(0);
+#endif
+
+  digitalWrite(PIN_LATCH, LOW);
+  for (int idx = 0; idx < TOTAL_PIXELS; idx++)
+  {
+    const uint8_t pixel = pixelMap_[idx];
+    digitalWrite(PIN_DATA, (rows[pixel / COLS] >> (COLS - 1 - pixel % COLS)) & 1);
+    digitalWrite(PIN_CLOCK, HIGH);
+    digitalWrite(PIN_CLOCK, LOW);
+  }
+  digitalWrite(PIN_LATCH, HIGH);
+  digitalWrite(PIN_ENABLE, LOW);
+}
+#endif
 
 void Screen_::setPixelAtIndex(uint8_t index, uint8_t value, uint8_t brightness)
 {
@@ -298,7 +381,13 @@ void Screen_::present()
   // the update screen is drawn unrotated and without grays
   const uint8_t rotation = updating ? 0 : currentRotation;
   const uint8_t brightness = power_ ? brightness_ : 0;
-  const int16_t key = (updating << 10) | (rotation << 8) | brightness;
+  int16_t key = (updating << 10) | (rotation << 8) | brightness;
+#ifdef CONFIG_IDF_TARGET_ESP32C6
+  const uint8_t phaseStep = switchTogether_ ? 0 : 37;
+  key |= (phaseStep == 0) << 11;
+#else
+  constexpr uint8_t phaseStep = 37;
+#endif
 
   if (key == presentedKey_ && memcmp(renderBuffer_, presentedBuffer_, TOTAL_PIXELS) == 0)
   {
@@ -342,7 +431,7 @@ void Screen_::present()
         // spread over the cycle) so LEDs don't all switch on at the same time;
         // the on-time per pixel is unchanged, but the current peaks drop
         const int idx = i * 8 + bit;
-        const uint8_t position = counter + (uint8_t)(idx * 37 * GRAY_LEVEL_STEP);
+        const uint8_t position = counter + (uint8_t)(idx * phaseStep * GRAY_LEVEL_STEP);
         byte = (byte << 1) | (frame[idx] > position);
       }
       bits[i] = byte;
@@ -381,12 +470,51 @@ IRAM_ATTR void Screen_::onScreenTimer()
   Screen._render();
 }
 
+#ifdef CONFIG_IDF_TARGET_ESP32C6
+static volatile bool frameLatched = true;
+
+// Closes the latch again at once: LEDs that switch can disturb the clock line, which
+// must not reach the outputs.
+static IRAM_ATTR void latchFrame()
+{
+  gpio_ll_set_level(&GPIO, PIN_LATCH, 1);
+  esp_rom_delay_us(1);
+  gpio_ll_set_level(&GPIO, PIN_LATCH, 0);
+  frameLatched = true;
+}
+
+// The LEDs switch right after the data is out, so the lines and the supply are quiet
+// again when the next tick sends.
+static IRAM_ATTR void onFrameSent(void *)
+{
+  GPSPI2.dma_int_clr.val = SPI_TRANS_DONE_INT_CLR;
+  // the timer may have been first and be sending the next frame already
+  if (!frameLatched && !GPSPI2.cmd.usr)
+  {
+    latchFrame();
+  }
+}
+#endif
+
 IRAM_ATTR void Screen_::_render()
 {
   // the bit planes visit the PWM thresholds in bit-reversed order: a pixel
   // still gets the same number of on-ticks per cycle, but they are spread out
   // instead of bunched at the start, so dim pixels pulse several times per cycle
   static uint8_t tick = 0;
+
+#ifdef CONFIG_IDF_TARGET_ESP32C6
+  // The single core also runs the radios, do not wait here until the data is out:
+  // onFrameSent() latches it. This allows a slow clock.
+  if (GPSPI2.cmd.usr)
+  {
+    return;
+  }
+  if (!frameLatched)
+  {
+    latchFrame();
+  }
+#endif
 
   // only swap frames between PWM cycles, a frame changing mid cycle shows up
   // as a short brightness glitch on the changed pixels
@@ -411,9 +539,28 @@ IRAM_ATTR void Screen_::_render()
 #ifdef ESP32
   // digitalWrite() looks the pin up on every call, the register write keeps
   // the interrupt short and its timing steady
+#ifdef CONFIG_IDF_TARGET_ESP32C6
+  for (int i = 0; i < TOTAL_PIXELS / 32; i++)
+  {
+    GPSPI2.data_buf[i].val = ((const uint32_t *)bits)[i];
+  }
+  if (newClock_)
+  {
+    GPSPI2.clock.val = newClock_;
+    newClock_ = 0;
+  }
+  GPSPI2.dma_int_clr.val = SPI_TRANS_DONE_INT_CLR;
+  frameLatched = false;
+  GPSPI2.cmd.update = 1;
+  while (GPSPI2.cmd.update)
+  {
+  }
+  GPSPI2.cmd.usr = 1;
+#else
   gpio_ll_set_level(&GPIO, PIN_LATCH, 0);
   SPI.writeBytes(bits, TOTAL_PIXELS / 8);
   gpio_ll_set_level(&GPIO, PIN_LATCH, 1);
+#endif
 #else
   digitalWrite(PIN_LATCH, LOW);
   SPI.writeBytes(bits, TOTAL_PIXELS / 8);

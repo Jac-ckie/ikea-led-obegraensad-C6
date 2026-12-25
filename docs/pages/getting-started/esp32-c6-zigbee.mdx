@@ -1,0 +1,149 @@
+---
+title: FireBeetle 2 ESP32-C6 with Zigbee
+description: Wire a FireBeetle 2 ESP32-C6, flash it and pair the lamp with a Zigbee hub.
+---
+
+# FireBeetle 2 ESP32-C6 with Zigbee
+
+The ESP32-C6 has a Zigbee radio next to Wi-Fi. With the environment `firebeetle2-esp32c6-zigbee` the
+lamp joins a Zigbee hub as a color light:
+
+- **On/off and brightness** in the app of the hub control the display.
+- **Every color picks a plugin.** You choose which one on the **Hub Colors** page of the Web GUI.
+
+It was tested on one lamp with a DFRobot FireBeetle 2 ESP32-C6 and an IKEA Dirigera. Other Zigbee
+hubs are untested. Matter and Thread are not supported.
+
+If you only want Wi-Fi, use the environment `firebeetle2-esp32c6`. The wiring is the same.
+
+## Wiring
+
+First [open the lamp](https://ph1p.github.io/ikea-led-obegraensad/getting-started/hardware#opening-the-lamp) and remove the original controller
+**U1** from the lowest panel. It drives the same lines as the ESP32-C6.
+
+| Panel | FireBeetle 2 label | GPIO |
+| --- | --- | --- |
+| VCC | VIN | |
+| GND | GND | |
+| CLA (latch) | D3 | 14 |
+| CLK | SCK | 23 |
+| DI / IN (data) | MOSI | 22 |
+| EN | D7 | 18 |
+| Button, one leg (optional, untested) | D6 | 1 |
+| Button, other leg (optional, untested) | GND | |
+
+Keep the wires short, especially CLK and GND.
+
+> **Connect only one power source at a time.** Unplug the lamp's power supply before you connect USB,
+> and unplug USB before you connect the power supply.
+
+On the tested board, USB does not power the panels. They stay dark until the lamp runs from its own
+supply. This is normal while you flash.
+
+## Flash the firmware
+
+### 1. Get the source
+
+```bash
+git clone https://github.com/Jac-ckie/ikea-led-obegraensad-C6.git
+cd ikea-led-obegraensad-C6
+```
+
+Change the OTA password in `include/secrets.h`. See [Flashing](https://ph1p.github.io/ikea-led-obegraensad/getting-started/flashing) for the
+tools you need.
+
+### 2. Upload over USB
+
+```bash
+pio run -e firebeetle2-esp32c6-zigbee -t upload
+```
+
+If the board is not found, hold **BOOT**, press **RST**, release **BOOT** and try again.
+
+### 3. Switch to the lamp's power supply
+
+Unplug USB, then plug in the lamp.
+
+A complete image, with bootloader and partition table, has to be written at address `0x0`. The
+`firmware.bin` of the build is only the app, use it for [OTA updates](https://ph1p.github.io/ikea-led-obegraensad/getting-started/ota).
+
+The Zigbee build has its own partition table. Flash it over USB the first time, an OTA update from
+another build cannot change the partitions.
+
+## Set up Wi-Fi and pair the hub
+
+Wi-Fi comes first. The lamp then looks for the hub before it connects to Wi-Fi, because both radios
+share one antenna.
+
+### 1. Connect the lamp to Wi-Fi
+
+The lamp shows a Wi-Fi symbol and opens the network **`IKEA`**. Join it and choose your 2.4 GHz
+network in the portal, as described in [Wi-Fi setup](https://ph1p.github.io/ikea-led-obegraensad/getting-started/wifi).
+
+### 2. Add the lamp in the app of your hub
+
+The lamp restarts, shows a house and looks for a hub for two minutes. During that time, start adding
+a device in the app of your hub. The lamp appears as a color light.
+
+If the two minutes were too short, unplug the lamp and plug it in again, or use **Search for a hub**
+on the **Hub Colors** page.
+
+### 3. Assign plugins to colors
+
+Open `http://ikea-led.local/` and go to **Hub Colors**. Pick a color for the lamp in the app of your
+hub. It appears on the page, where you choose the plugin for it. Repeat this for every color you want
+to use.
+
+With **Group or remove** you can put similar colors in one group that shares a plugin, and remove
+colors you do not use. A removed color comes back when you pick it again in the app of your hub.
+
+The lamp stores up to 24 colors. The assignments survive restarts and OTA updates.
+
+A color you pick also works while the [scheduler](https://ph1p.github.io/ikea-led-obegraensad/usage/scheduler)
+runs: with set times, its plugin stays until the next set time. The lamp only reacts to a changed
+color, so to return to the same one later, pick another color first.
+
+## Status LED and BOOT button
+
+| LED on the board | Meaning |
+| --- | --- |
+| Quick blinking | The Wi-Fi portal is open. |
+| Slow blinking | The lamp looks for its hub, or the hub does not answer. |
+| Short flash every two seconds | No Wi-Fi connection. |
+| Off | Normal operation. |
+
+| BOOT button | Effect |
+| --- | --- |
+| Short press | Open the Wi-Fi portal. |
+| Hold for 5 s | Forget the Wi-Fi network and the hub. Color assignments are kept. |
+
+## Differences from the other builds
+
+Wi-Fi and Zigbee together nearly fill the 4 MB flash, so the Zigbee build:
+
+- has no [MQTT](https://ph1p.github.io/ikea-led-obegraensad/integrations/mqtt) and no Home Assistant discovery
+- uses `partitions-4MB-zigbee.csv` with larger app partitions
+- starts with the **Stars** plugin instead of an empty canvas
+
+Only about 12 KB of the 1,984 KB firmware slot are left, so new plugins or features may not fit
+without removing something else.
+
+## Troubleshooting
+
+### Single LEDs light up or flicker
+
+The panels can misread a weak signal. Strong pins fixed this on the tested lamp and are the default
+on the ESP32-C6. If you still see stray pixels, try the **Panel signal** settings on the
+**Hub Colors** page, and shorten the wires.
+
+### The hub does not find the lamp
+
+- Check that the lamp shows the house while the app searches.
+- Move the lamp closer to the hub for the pairing.
+- If the lamp was paired before, remove it in the app and hold **BOOT** for 5 seconds.
+
+### Zigbee is off after several crashes
+
+After three crashes in a row the lamp starts without Zigbee, so that you can still reach the Web GUI
+and update it. The **Hub Colors** page shows the reason of the last crash. Unplug the lamp and plug
+it in again to start with Zigbee.

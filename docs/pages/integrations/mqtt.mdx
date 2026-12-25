@@ -68,8 +68,8 @@ last 6 hex digits of the MAC address, for example `obegraensad/a1b2c3`.
 | Topic | Payload | Effect |
 | --- | --- | --- |
 | `<base>/light/set` | `{"state":"ON","brightness":120}`, or `ON` / `OFF` | Power and brightness. Both keys are optional. `brightness` `0` turns the display off. |
-| `<base>/plugin/set` | Plugin name or ID, for example `Clock` or `34` | Activate a plugin. Names are case-insensitive. Stops a running schedule. The stored schedule is kept. |
-| `<base>/next/set` | anything | Next plugin. Stops a running schedule. The stored schedule is kept. |
+| `<base>/plugin/set` | Plugin name or ID, for example `Clock` or `34` | Activate a plugin. Names are case-insensitive. Stops a running schedule or, with set times, pauses it until the next one. The stored schedule is kept. |
+| `<base>/next/set` | anything | Next plugin. Stops a running schedule or, with set times, pauses it until the next one. The stored schedule is kept. |
 | `<base>/schedule/set` | `ON` / `OFF` | Start or stop the plugin schedule. `ON` needs a stored schedule. |
 | `<base>/night/set` | `ON` / `OFF` | Enable or disable scheduled brightness. |
 | `<base>/rotation/set` | `0`, `90`, `180`, `270` | Rotate the display. |

@@ -2,7 +2,7 @@ import type { JSX } from "@solidjs/web";
 import { type Component, createSignal, For, Show } from "solid-js";
 
 import { useStore } from "../../contexts/store";
-import { ToggleScheduleButton } from "../../scheduler";
+import { nextTime, ToggleScheduleButton } from "../../scheduler";
 import type { BrightnessSchedule } from "../../types";
 
 interface SidebarSectionProps {
@@ -54,17 +54,17 @@ export const Sidebar: Component<SidebarProps> = (props) => {
 
   return (
     <div class="space-y-7">
-      <Show
-        when={!store?.isActiveScheduler}
-        fallback={
-          <Show when={store.schedule.length > 0}>
-            <SidebarSection title="Scheduler">
-              <p class="text-sm text-muted">The scheduler is cycling through plugins.</p>
-              <ToggleScheduleButton />
-            </SidebarSection>
-          </Show>
-        }
-      >
+      <Show when={store.isActiveScheduler && store.schedule.length > 0}>
+        <SidebarSection title="Scheduler">
+          <p class="text-sm text-muted">
+            {store.scheduleTime
+              ? `Next change at ${nextTime(store)}. A plugin you pick stays until then.`
+              : "The scheduler is cycling through plugins."}
+          </p>
+          <ToggleScheduleButton />
+        </SidebarSection>
+      </Show>
+      <Show when={!store.isActiveScheduler || store.scheduleTime}>
         <SidebarSection title="Display Mode">
           <select
             class="input"
