@@ -68,6 +68,7 @@ const [mainStore, setStore] = createStore<Store>({
   schedule: [],
   livePreview: readLivePreview(),
   power: true,
+  zigbee: false,
 });
 
 const set =
@@ -92,6 +93,7 @@ const actions: StoreActions = {
   setSystemStatus: set("systemStatus"),
   setSchedule: set("schedule"),
   setPower: set("power"),
+  setZigbee: set("zigbee"),
   setLivePreview: (enabled) => {
     set("livePreview")(enabled);
     try {
@@ -198,6 +200,10 @@ export const StoreProvider = (props?: { value?: Store; children?: JSX.Element })
 
           if (isValidBoolean(json.power)) {
             actions.setPower(json.power);
+          }
+
+          if (isValidBoolean(json.zigbee)) {
+            actions.setZigbee(json.zigbee);
           }
 
           if (isValidBoolean(json.scheduleActive)) {

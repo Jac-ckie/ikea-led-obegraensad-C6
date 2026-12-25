@@ -35,6 +35,7 @@ export interface StoreActions {
   setGOLDelay: (GOLDelay: number) => void;
   setLivePreview: (enabled: boolean) => void;
   setPower: (power: boolean) => void;
+  setZigbee: (zigbee: boolean) => void;
   send: (message: string | ArrayBuffer) => void;
 }
 
@@ -56,6 +57,8 @@ export interface Store {
   schedule: ScheduleItem[];
   livePreview: boolean;
   power: boolean;
+  // only firmware built with Zigbee reports it
+  zigbee: boolean;
 }
 
 export interface IToastContext {

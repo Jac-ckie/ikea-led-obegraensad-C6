@@ -46,6 +46,12 @@ export const Layout: Component<{
       icon: "fa-pencil",
       visible: () => store.plugins.some((p) => p.name.includes("Animation")),
     },
+    {
+      href: "#/zigbee",
+      label: "Hub Colors",
+      icon: "fa-palette",
+      visible: () => store.zigbee,
+    },
     { href: "#/scheduler", label: "Scheduler", icon: "fa-clock" },
     { href: "#/settings", label: "Settings", icon: "fa-gear" },
     { href: "/update", label: "Firmware Update", icon: "fa-download" },
@@ -79,7 +85,7 @@ export const Layout: Component<{
         <div class="flex-1 min-h-0 flex flex-col overflow-y-auto lg:overflow-hidden lg:grid lg:grid-cols-[300px_1fr] lg:gap-4 lg:p-4">
           <header class="lg:hidden sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-line bg-canvas/80 px-4 py-3 backdrop-blur-lg">
             <Brand />
-            <nav class="flex gap-1">
+            <nav class="flex sm:gap-1">
               <For each={visibleNavItems()}>
                 {(item) => (
                   <a
@@ -87,7 +93,7 @@ export const Layout: Component<{
                     aria-label={item.label}
                     title={item.label}
                     aria-current={isActive(item) ? "page" : undefined}
-                    class={`btn btn-icon ${isActive(item) ? "" : "btn-ghost"}`}
+                    class={`btn btn-icon max-sm:size-9 ${isActive(item) ? "" : "btn-ghost"}`}
                   >
                     <i class={`fa-solid ${item.icon}`} />
                   </a>
