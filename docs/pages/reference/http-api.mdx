@@ -242,7 +242,10 @@ parameters.
 | Request | Effect |
 | --- | --- |
 | `GET /api/zigbee` | Hub status, received colors with their plugins, and the panel signal. |
-| `PATCH /api/zigbee?mode=<mode>&a=<a>&b=<b>&plugin=<id>` | Assign a plugin to a received color. Take `mode`, `a` and `b` from `GET /api/zigbee`. Plugin `0` removes the assignment. |
+| `PATCH /api/zigbee?mode=<mode>&a=<a>&b=<b>&plugin=<id>` | Assign a plugin to a received color. Take `mode`, `a` and `b` from `GET /api/zigbee`. Plugin `0` removes the assignment. A color in a group changes the whole group. |
+| `POST /api/zigbee/group?colors=<mode>-<a>-<b>,…` | Put two or more colors in a group with one plugin. |
+| `POST /api/zigbee/ungroup?colors=<mode>-<a>-<b>,…` | Take colors out of their group. They keep their plugin. |
+| `POST /api/zigbee/remove?colors=<mode>-<a>-<b>,…` | Remove colors from the list. |
 | `PATCH /api/zigbee/signal?khz=<2000-10000>&strength=<0-3>&together=<0\|1>` | Change how the panels are driven. |
 | `POST /api/zigbee/search` | Restart and look for a hub for two minutes. |
 | `POST /api/zigbee/reset` | Forget the Wi-Fi network and the hub, then restart. Color assignments are kept. |

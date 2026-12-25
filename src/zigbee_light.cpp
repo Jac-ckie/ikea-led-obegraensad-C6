@@ -69,7 +69,7 @@ struct LampColor
   uint16_t a;
   uint16_t b;
   uint8_t rgb[3]; // only for the Web GUI
-  uint8_t reserved;
+  uint8_t group; // 0 if not in a group, all colors of a group have the same plugin
 };
 
 class ColorLight : public ZigbeeColorDimmableLight
@@ -204,7 +204,7 @@ String lastCrash;
 
 // used by the Zigbee and the web server task
 std::mutex colorsMutex;
-// every color seen since the start and all with a plugin, oldest first
+// every color seen since the start and all with a plugin or a group, oldest first
 std::vector<LampColor> colors;
 int currentColor = -1;
 
@@ -216,6 +216,11 @@ uint8_t toLevel(uint8_t brightness)
 uint8_t toBrightness(uint8_t level)
 {
   return level >= 254 ? MAX_BRIGHTNESS : level;
+}
+
+bool isUnused(const LampColor &color)
+{
+  return color.plugin == 0 && color.group == 0;
 }
 
 bool sameColor(const LampColor &first, const LampColor &second)
@@ -247,6 +252,23 @@ int findColor(const LampColor &color)
   return best;
 }
 
+// call with colorsMutex locked
+void dissolveSingleGroups()
+{
+  uint8_t members[MAX_COLORS + 2] = {};
+  for (const LampColor &color : colors)
+  {
+    members[color.group]++;
+  }
+  for (LampColor &color : colors)
+  {
+    if (members[color.group] < 2)
+    {
+      color.group = 0;
+    }
+  }
+}
+
 void loadColors()
 {
   LampColor stored[MAX_COLORS];
@@ -257,6 +279,13 @@ void loadColors()
   preferences.end();
   std::lock_guard<std::mutex> guard(colorsMutex);
   colors.assign(stored, stored + size / sizeof(LampColor));
+  for (LampColor &color : colors)
+  {
+    if (color.group > MAX_COLORS + 1)
+    {
+      color.group = 0;
+    }
+  }
 }
 
 // call with colorsMutex locked
@@ -266,7 +295,7 @@ void storeColors()
   size_t count = 0;
   for (const LampColor &color : colors)
   {
-    if (color.plugin > 0 && count < MAX_COLORS)
+    if (!isUnused(color) && count < MAX_COLORS)
     {
       stored[count++] = color;
     }
@@ -304,8 +333,7 @@ void handleColor(const LampColor &color)
     {
       if (colors.size() >= MAX_COLORS)
       {
-        const auto unused = std::find_if(
-            colors.begin(), colors.end(), [](const LampColor &c) { return c.plugin == 0; });
+        const auto unused = std::find_if(colors.begin(), colors.end(), isUnused);
         if (unused != colors.end())
         {
           colors.erase(unused);
@@ -719,6 +747,7 @@ void handleGetZigbee(AsyncWebServerRequest *request)
       entry["a"] = color.a;
       entry["b"] = color.b;
       entry["plugin"] = color.plugin;
+      entry["group"] = color.group;
       JsonArray rgb = entry["rgb"].to<JsonArray>();
       for (uint8_t channel : color.rgb)
       {
@@ -731,7 +760,8 @@ void handleGetZigbee(AsyncWebServerRequest *request)
   request->send(200, "application/json", output);
 }
 
-// assigns a plugin to a color that was received before, plugin 0 removes it
+// assigns a plugin to a color that was received before and to its group, plugin 0
+// removes it
 void handleSetColor(AsyncWebServerRequest *request)
 {
   const int pluginId = request->arg("plugin").toInt();
@@ -750,8 +780,15 @@ void handleSetColor(AsyncWebServerRequest *request)
       if (sameColor(colors[i], wanted))
       {
         found = true;
-        colors[i].plugin = pluginId;
-        show = pluginId > 0 && (int)i == currentColor;
+        const uint8_t group = colors[i].group;
+        for (size_t j = 0; j < colors.size(); j++)
+        {
+          if (j == i || (group > 0 && colors[j].group == group))
+          {
+            colors[j].plugin = pluginId;
+            show = show || (pluginId > 0 && (int)j == currentColor);
+          }
+        }
         storeColors();
         break;
       }
@@ -767,6 +804,136 @@ void handleSetColor(AsyncWebServerRequest *request)
     showPlugin(pluginId);
   }
   sendJsonSuccess(request, "Color saved");
+}
+
+enum class ColorAction : uint8_t
+{
+  Group,
+  Ungroup,
+  Remove
+};
+
+// Applies the action to the listed colors, written as mode-a-b and separated by commas.
+// Returns false without a change if one is unknown or there is nothing to group.
+// Call with colorsMutex locked.
+bool changeColors(const char *list, ColorAction action)
+{
+  std::vector<bool> chosen(colors.size(), false);
+  size_t count = 0;
+  while (list && *list)
+  {
+    unsigned mode = 0;
+    unsigned a = 0;
+    unsigned b = 0;
+    if (sscanf(list, "%u-%u-%u", &mode, &a, &b) != 3)
+    {
+      return false;
+    }
+    LampColor wanted = {};
+    wanted.mode = mode;
+    wanted.a = a;
+    wanted.b = b;
+    const auto color =
+        std::find_if(colors.begin(), colors.end(), [&wanted](const LampColor &c) {
+          return sameColor(c, wanted);
+        });
+    if (color == colors.end())
+    {
+      return false;
+    }
+    const size_t index = color - colors.begin();
+    count += !chosen[index];
+    chosen[index] = true;
+    list = strchr(list, ',');
+    if (list)
+    {
+      list++;
+    }
+  }
+  if (count < (action == ColorAction::Group ? 2 : 1))
+  {
+    return false;
+  }
+
+  uint8_t group = 0;
+  uint8_t plugin = 0;
+  if (action == ColorAction::Group)
+  {
+    // one more number than colors, so one is always free
+    bool used[MAX_COLORS + 2] = {};
+    for (const LampColor &color : colors)
+    {
+      used[color.group] = true;
+    }
+    for (group = 1; used[group]; group++)
+    {
+    }
+    // what the lamp shows for the current color stays, otherwise the oldest one wins
+    for (size_t i = 0; i < colors.size(); i++)
+    {
+      if (chosen[i] && colors[i].plugin > 0 && (plugin == 0 || (int)i == currentColor))
+      {
+        plugin = colors[i].plugin;
+      }
+    }
+  }
+
+  // backwards, so removing one does not move those still to come
+  for (int i = (int)colors.size() - 1; i >= 0; i--)
+  {
+    if (!chosen[i])
+    {
+      continue;
+    }
+    if (action == ColorAction::Remove)
+    {
+      colors.erase(colors.begin() + i);
+      if (currentColor == i)
+      {
+        currentColor = -1;
+      }
+      else if (currentColor > i)
+      {
+        currentColor--;
+      }
+      continue;
+    }
+    colors[i].group = group;
+    if (action == ColorAction::Group)
+    {
+      colors[i].plugin = plugin;
+    }
+  }
+  dissolveSingleGroups();
+  storeColors();
+  return true;
+}
+
+void handleChangeColors(AsyncWebServerRequest *request, ColorAction action)
+{
+  const String list = request->arg("colors");
+  bool changed = false;
+  uint8_t plugin = 0;
+  {
+    std::lock_guard<std::mutex> guard(colorsMutex);
+    const uint8_t before = currentColor >= 0 ? colors[currentColor].plugin : 0;
+    changed = changeColors(list.c_str(), action);
+    if (changed && currentColor >= 0 && colors[currentColor].plugin != before)
+    {
+      plugin = colors[currentColor].plugin;
+    }
+  }
+  if (!changed)
+  {
+    sendJsonError(request, 422, "Unknown colors");
+    return;
+  }
+  // the current color got the plugin of its new group
+  if (plugin > 0)
+  {
+    showPlugin(plugin);
+  }
+  sendJsonSuccess(request, "Colors saved");
 }
 } // namespace
 
@@ -784,6 +951,15 @@ void initZigbeeWeb(AsyncWebServer &server)
   server.on("/api/zigbee/search", HTTP_POST, [](AsyncWebServerRequest *request) {
     sendJsonSuccess(request, "Restarting to look for a hub");
     searchRequested = true;
+  });
+  server.on("/api/zigbee/group", HTTP_POST, [](AsyncWebServerRequest *request) {
+    handleChangeColors(request, ColorAction::Group);
+  });
+  server.on("/api/zigbee/ungroup", HTTP_POST, [](AsyncWebServerRequest *request) {
+    handleChangeColors(request, ColorAction::Ungroup);
+  });
+  server.on("/api/zigbee/remove", HTTP_POST, [](AsyncWebServerRequest *request) {
+    handleChangeColors(request, ColorAction::Remove);
   });
   server.on("/api/zigbee/signal", HTTP_PATCH, [](AsyncWebServerRequest *request) {
     if (!request->hasArg("khz") || !request->hasArg("strength") ||

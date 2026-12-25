@@ -18,7 +18,15 @@ interface HubColor {
   a: number;
   b: number;
   plugin: number;
+  // 0: not in a group, all colors of a group have the same plugin
+  group: number;
   rgb: [number, number, number];
+}
+
+// a single color, or all colors of a group
+interface Entry {
+  key: string;
+  colors: HubColor[];
 }
 
 interface Signal {
@@ -76,6 +84,17 @@ const colorName = ({ mode, a, rgb: [r, g, b] }: HubColor) => {
 const colorValues = ({ mode, a, b }: HubColor) =>
   mode === MODE_TEMPERATURE ? `${a} mireds` : mode ? `x ${a}, y ${b}` : `hue ${a}, sat ${b}`;
 
+const entryName = ({ colors }: Entry) => [...new Set(colors.map(colorName))].join(", ");
+
+const isUnused = (color: HubColor) => color.plugin === 0 && color.group === 0;
+
+const Swatch: Component<{ color: HubColor; class?: string }> = (props) => (
+  <span
+    class={`block size-8 shrink-0 rounded-full ring-1 ring-line ${props.class ?? ""}`}
+    style={{ "background-color": `rgb(${props.color.rgb.join()})` }}
+  />
+);
+
 const Row: Component<{ label: string; for: string; children: JSX.Element }> = (props) => (
   <div class="space-y-1.5">
     <label class="block text-sm font-medium" for={props.for}>
@@ -91,13 +110,15 @@ const Zigbee: Component = () => {
 
   const [state, setState] = createSignal<ZigbeeState | null>(null);
   const [failed, setFailed] = createSignal(false);
+  const [isEditing, setIsEditing] = createSignal(false);
+  const [selected, setSelected] = createSignal<string[]>([]);
   // a poll that was sent before a change would bring the old value back
   let changes = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
 
   // the next request waits for the answer, the device is slow with parallel ones
-  const poll = async () => {
+  const load = async () => {
     const before = changes;
     try {
       const response = await fetch(`${API_URL}api/zigbee`);
@@ -108,6 +129,10 @@ const Zigbee: Component = () => {
     } catch {
       setFailed(true);
     }
+  };
+
+  const poll = async () => {
+    await load();
     if (!closed) timer = setTimeout(poll, POLL_MS);
   };
 
@@ -134,12 +159,13 @@ const Zigbee: Component = () => {
     const plugin = parseInt(select.value, 10);
     const { mode, a, b } = color;
     if (await request("PATCH", `?mode=${mode}&a=${a}&b=${b}&plugin=${plugin}`)) {
-      const key = colorKey(color);
+      const isSame = (c: HubColor) =>
+        colorKey(c) === colorKey(color) || (color.group > 0 && c.group === color.group);
       setState(
         (s) =>
           s && {
             ...s,
-            colors: s.colors.map((c) => (colorKey(c) === key ? { ...c, plugin } : c)),
+            colors: s.colors.map((c) => (isSame(c) ? { ...c, plugin } : c)),
           },
       );
       toast("Color saved", 1500);
@@ -206,8 +232,45 @@ const Zigbee: Component = () => {
     const color = state()?.colors[state()?.current ?? -1];
     return color && colorKey(color);
   };
-  // the newest one is on top
-  const colors = () => [...(state()?.colors ?? [])].reverse();
+  // the newest one is on top, a group is where its newest color is
+  const entries = () => {
+    const list: Entry[] = [];
+    for (const color of [...(state()?.colors ?? [])].reverse()) {
+      const key = color.group > 0 ? `group-${color.group}` : colorKey(color);
+      const entry = list.find((e) => e.key === key);
+      if (entry) entry.colors.push(color);
+      else list.push({ key, colors: [color] });
+    }
+    return list;
+  };
+
+  const chosen = () => (state()?.colors ?? []).filter((c) => selected().includes(colorKey(c)));
+  const select = (colors: HubColor[], isSelected: boolean) => {
+    const keys = colors.map(colorKey);
+    setSelected((s) => [...s.filter((key) => !keys.includes(key)), ...(isSelected ? keys : [])]);
+  };
+  const stopEditing = () => {
+    setIsEditing(false);
+    setSelected([]);
+  };
+
+  const changeColors = async (action: "group" | "ungroup" | "remove", done: string) => {
+    const colors = chosen();
+    if (
+      action === "remove" &&
+      colors.some((c) => c.plugin > 0) &&
+      !window.confirm("Some of these colors have an animation. Remove them anyway?")
+    ) {
+      return;
+    }
+    if (await request("POST", `/${action}?colors=${colors.map(colorKey).join()}`)) {
+      setSelected([]);
+      toast(done, 1500);
+    } else {
+      toast("Failed to change the colors", 2000);
+    }
+    await load();
+  };
 
   return (
     <Layout
@@ -229,49 +292,149 @@ const Zigbee: Component = () => {
 
           <Show when={state() && store.plugins.length > 0}>
             <Show
-              when={colors().length > 0}
+              when={entries().length > 0}
               fallback={
                 <div class="card px-6 py-14 text-center text-sm text-muted">
                   No color received yet.
                 </div>
               }
             >
+              <div class="flex flex-wrap justify-end gap-2">
+                <Show
+                  when={isEditing()}
+                  fallback={
+                    <button type="button" onClick={() => setIsEditing(true)} class="btn">
+                      <i class="fa-solid fa-pen" />
+                      Group or remove
+                    </button>
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelected((state()?.colors ?? []).filter(isUnused).map(colorKey))
+                    }
+                    disabled={!state()?.colors.some(isUnused)}
+                    class="btn"
+                  >
+                    Select unused
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void changeColors("group", "Colors grouped")}
+                    disabled={chosen().length < 2}
+                    class="btn"
+                  >
+                    <i class="fa-solid fa-object-group" />
+                    Group
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void changeColors("ungroup", "Taken out of the group")}
+                    disabled={!chosen().some((c) => c.group > 0)}
+                    class="btn"
+                  >
+                    <i class="fa-solid fa-object-ungroup" />
+                    Ungroup
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void changeColors("remove", "Colors removed")}
+                    disabled={chosen().length === 0}
+                    class="btn btn-danger"
+                  >
+                    <i class="fa-solid fa-trash" />
+                    Remove
+                  </button>
+                  <button type="button" onClick={stopEditing} class="btn btn-accent">
+                    Done
+                  </button>
+                </Show>
+              </div>
+              <Show when={isEditing()}>
+                <p class="text-xs text-muted">
+                  Grouped colors share one animation. A removed color comes back when you switch to
+                  it again in the app of your hub.
+                </p>
+              </Show>
               <ul class="space-y-2">
-                <For each={colors()} keyed={colorKey}>
-                  {(color) => {
-                    const isCurrent = () => currentKey() === colorKey(color());
+                <For each={entries()} keyed={(entry) => entry.key}>
+                  {(entry) => {
+                    const first = () => entry().colors[0];
+                    const isGroup = () => entry().colors.length > 1;
+                    const isCurrent = () =>
+                      entry().colors.some((color) => colorKey(color) === currentKey());
+                    const isSelected = () =>
+                      entry().colors.every((color) => selected().includes(colorKey(color)));
+                    const details = () =>
+                      isGroup() ? `${entry().colors.length} colors` : colorValues(first());
                     return (
                       <li
-                        class={`card flex items-center gap-3 p-3 ${
+                        class={`card p-3 ${
                           isCurrent() ? "border-accent/60 ring-1 ring-accent/30" : ""
                         }`}
                       >
-                        <span
-                          class="size-8 shrink-0 rounded-full ring-1 ring-line"
-                          style={{ "background-color": `rgb(${color().rgb.join()})` }}
-                        />
-                        <span class="min-w-0 flex-1">
-                          <span class="block text-sm font-medium">
-                            {colorName(color())}
-                            <Show when={isCurrent()}>
-                              <span class="ml-2 text-xs text-muted">now</span>
-                            </Show>
+                        <div class="flex items-center gap-3">
+                          <Show when={isEditing()}>
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${entryName(entry())}, ${details()}`}
+                              checked={isSelected()}
+                              onChange={(e) => select(entry().colors, e.currentTarget.checked)}
+                              class="size-5 shrink-0 accent-accent"
+                            />
+                          </Show>
+                          <span class="flex shrink-0">
+                            <For each={entry().colors.slice(0, 3)} keyed={false}>
+                              {(color, index) => (
+                                <Swatch color={color()} class={index > 0 ? "-ml-5" : ""} />
+                              )}
+                            </For>
                           </span>
-                          <span class="block truncate text-xs text-muted">
-                            {colorValues(color())}
+                          <span class="min-w-0 flex-1">
+                            <span class="block text-sm font-medium">
+                              {entryName(entry())}
+                              <Show when={isCurrent()}>
+                                <span class="ml-2 text-xs text-muted">now</span>
+                              </Show>
+                            </span>
+                            <span class="block truncate text-xs text-muted">{details()}</span>
                           </span>
-                        </span>
-                        <select
-                          aria-label={`Animation for ${colorName(color())}, ${colorValues(color())}`}
-                          value={color().plugin}
-                          onChange={(e) => void assign(color(), e.currentTarget)}
-                          class="input max-w-[50%] sm:max-w-64"
-                        >
-                          <option value={0}>Nothing</option>
-                          <For each={store.plugins}>
-                            {(plugin) => <option value={plugin.id}>{plugin.name}</option>}
-                          </For>
-                        </select>
+                          <select
+                            aria-label={`Animation for ${entryName(entry())}, ${details()}`}
+                            value={first().plugin}
+                            onChange={(e) => void assign(first(), e.currentTarget)}
+                            class="input max-w-[45%] sm:max-w-64"
+                          >
+                            <option value={0}>Nothing</option>
+                            <For each={store.plugins}>
+                              {(plugin) => <option value={plugin.id}>{plugin.name}</option>}
+                            </For>
+                          </select>
+                        </div>
+                        <Show when={isEditing() && isGroup()}>
+                          <ul class="mt-3 space-y-2 border-t border-line pt-3 pl-8">
+                            <For each={entry().colors} keyed={colorKey}>
+                              {(color) => (
+                                <li>
+                                  <label class="flex cursor-pointer items-center gap-3 text-xs">
+                                    <input
+                                      type="checkbox"
+                                      checked={selected().includes(colorKey(color()))}
+                                      onChange={(e) => select([color()], e.currentTarget.checked)}
+                                      class="size-5 shrink-0 accent-accent"
+                                    />
+                                    <Swatch color={color()} />
+                                    <span>
+                                      {colorName(color())}
+                                      <span class="block text-muted">{colorValues(color())}</span>
+                                    </span>
+                                  </label>
+                                </li>
+                              )}
+                            </For>
+                          </ul>
+                        </Show>
                       </li>
                     );
                   }}
