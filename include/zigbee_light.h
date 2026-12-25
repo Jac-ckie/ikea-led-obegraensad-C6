@@ -4,7 +4,7 @@
 // the build flag ZIGBEE_MODE_ED, see env:firebeetle2-esp32c6-zigbee.
 //
 // The lamp joins as a color dimmable light: on/off and level control the
-// display, the color picks a plugin.
+// display unless that is switched off in the Web GUI, the color picks a plugin.
 #ifdef ZIGBEE_MODE_ED
 
 #include <ESPAsyncWebServer.h>

@@ -39,6 +39,8 @@ interface ZigbeeState extends Signal {
   joined: boolean;
   running: boolean;
   paused: boolean;
+  // on/off and brightness of the hub control the display
+  follow: boolean;
   crash: string;
   current: number;
   colors: HubColor[];
@@ -196,6 +198,17 @@ const Zigbee: Component = () => {
     }
   };
 
+  const changeFollow = async (element: HTMLInputElement) => {
+    const follow = element.checked;
+    if (await request("PATCH", `/follow?enabled=${Number(follow)}`)) {
+      setState((s) => s && { ...s, follow });
+      toast(follow ? "Following your hub" : "No longer following your hub", 1500);
+    } else {
+      element.checked = !follow;
+      toast("Failed to save the setting", 2000);
+    }
+  };
+
   const search = async () => {
     if (
       window.confirm(
@@ -289,6 +302,28 @@ const Zigbee: Component = () => {
               {status().text}
             </span>
           </div>
+
+          <Show when={state()}>
+            <label
+              class="card flex cursor-pointer items-center justify-between gap-4 p-4 lg:p-5"
+              for="follow-hub"
+            >
+              <span>
+                <span class="block text-sm font-semibold">Follow on/off and brightness</span>
+                <span class="mt-1 block text-xs text-muted">
+                  The app of your hub switches and dims the display. When off, only this Web GUI and
+                  the button do. Colors work either way.
+                </span>
+              </span>
+              <input
+                id="follow-hub"
+                type="checkbox"
+                checked={state()?.follow}
+                onChange={(e) => void changeFollow(e.currentTarget)}
+                class="switch shrink-0"
+              />
+            </label>
+          </Show>
 
           <Show when={state() && store.plugins.length > 0}>
             <Show

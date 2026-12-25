@@ -137,6 +137,8 @@ std::atomic<bool> resetRequested{false};
 std::atomic<bool> searchRequested{false};
 std::atomic<bool> portalRequested{false};
 std::atomic<bool> zigbeeRunning{false};
+// whether on/off and brightness of the hub control the display
+std::atomic<bool> followHub{true};
 bool openPortal = false; // asked for with the BOOT button before this start
 
 enum class LampStatus : uint8_t
@@ -676,12 +678,13 @@ void zigbeeTask(void *)
     const LightState state = received;
     if (state.counter != applied.counter)
     {
-      if (state.on != applied.on)
+      if (followHub && state.on != applied.on)
       {
         Screen.setPower(state.on);
       }
       // hubs may fade to zero before switching off, that is no new brightness
-      if (state.on && state.level > 0 && state.level != toLevel(Screen.getBaseBrightness()))
+      if (followHub && state.on && state.level > 0 &&
+          state.level != toLevel(Screen.getBaseBrightness()))
       {
         // the screen task applies it together with the scheduled brightness
         Screen.setBaseBrightness(toBrightness(state.level));
@@ -713,7 +716,8 @@ void zigbeeTask(void *)
     }
 
     // report changes made with the Web GUI, MQTT or the button to the hub; the
-    // setters do nothing if the value is the same
+    // setters do nothing if the value is the same. If the lamp does not follow the
+    // hub, this also takes back what the hub just set, so its app shows the real state.
     if (joined && now - changedAt > BRIGHTNESS_STORE_MS)
     {
       light.setLightState(Screen.isPowered());
@@ -731,6 +735,7 @@ void handleGetZigbee(AsyncWebServerRequest *request)
   doc["joined"] = joined.load();
   doc["running"] = zigbeeRunning.load();
   doc["paused"] = zigbeePaused;
+  doc["follow"] = followHub.load();
   doc["signalKhz"] = Screen.getSignalSpeed();
   doc["signalStrength"] = Screen.getSignalStrength();
   doc["signalTogether"] = Screen.isSwitchingTogether();
@@ -941,6 +946,7 @@ void handleChangeColors(AsyncWebServerRequest *request, ColorAction action)
 void initZigbeeWeb(AsyncWebServer &server)
 {
   loadColors();
+  followHub = getFlag("follow", 1) > 0;
   server.on("/zigbee", HTTP_GET, [](AsyncWebServerRequest *request) {
     // the page is part of the Web GUI, this keeps the old address working
     request->redirect("/#/zigbee");
@@ -961,6 +967,17 @@ void initZigbeeWeb(AsyncWebServer &server)
   });
   server.on("/api/zigbee/remove", HTTP_POST, [](AsyncWebServerRequest *request) {
     handleChangeColors(request, ColorAction::Remove);
+  });
+  server.on("/api/zigbee/follow", HTTP_PATCH, [](AsyncWebServerRequest *request) {
+    const String enabled = request->arg("enabled");
+    if (enabled != "0" && enabled != "1")
+    {
+      sendJsonError(request, 422, "enabled must be 0 or 1");
+      return;
+    }
+    followHub = enabled == "1";
+    setFlag("follow", followHub);
+    sendJsonSuccess(request, "Saved");
   });
   server.on("/api/zigbee/signal", HTTP_PATCH, [](AsyncWebServerRequest *request) {
     if (!request->hasArg("khz") || !request->hasArg("strength") ||
