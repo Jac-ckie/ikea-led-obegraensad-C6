@@ -13,6 +13,11 @@ Home Assistant discovery, DDP and Art-Net.
 > The other documentation links lead to the original project, which does not cover these additions.
 
 > [!WARNING]
+> **The Zigbee build for the ESP32-C6 is almost full.** It uses 99.4% of its 1,984 KB firmware slot, about 12 KB are
+> left. New plugins or features may not fit without removing something else. Matter over Thread does not fit on this
+> 4 MB board: a bare test light alone took about 2.9 MB.
+
+> [!WARNING]
 > Use this code and these instructions at your own risk. Opening the lamp voids its warranty, and improper wiring
 > can damage the device. Always unplug the lamp before you open it.
 
