@@ -24,6 +24,8 @@ panels directly.
 | ESP32 dev board (default) | `esp32dev` |
 | ESP32-C3 | `esp32c3` |
 | Seeed Xiao ESP32-S3 | `esp32s3` |
+| DFRobot FireBeetle 2 ESP32-C6 | `firebeetle2-esp32c6` |
+| DFRobot FireBeetle 2 ESP32-C6 with [Zigbee](/getting-started/esp32-c6-zigbee) | `firebeetle2-esp32c6-zigbee` |
 | Wemos D1 mini32 | `ESP32-wemos` |
 | NodeMCU v2 (ESP8266) | `nodemcuv2` |
 | Wemos D1 mini (ESP8266) | `d1_mini` |
@@ -62,15 +64,15 @@ drive the same lines as your ESP.
 Connect the six panel inputs and the button to the microcontroller. The default pins come from
 `include/constants.h`:
 
-| Panel / lamp | ESP32 | ESP32-C3 | ESP32-S3 (Xiao) | ESP8266 |
-| --- | --- | --- | --- | --- |
-| GND | GND | GND | GND | GND |
-| VCC (5 V) | VIN / 5V | 5V | 5V | VIN |
-| EN | GPIO 26 | GPIO 3 | GPIO 5 | GPIO 16 (D0) |
-| IN (data) | GPIO 27 | GPIO 4 | GPIO 9 | GPIO 13 (D7) |
-| CLK | GPIO 14 | GPIO 5 | GPIO 7 | GPIO 14 (D5) |
-| CLA (latch) | GPIO 12 | GPIO 6 | GPIO 6 | GPIO 0 (D3) |
-| Button | GPIO 16 | GPIO 7 | GPIO 4 | GPIO 2 (D4) |
+| Panel / lamp | ESP32 | ESP32-C3 | ESP32-S3 (Xiao) | ESP8266 | ESP32-C6 (FireBeetle 2) |
+| --- | --- | --- | --- | --- | --- |
+| GND | GND | GND | GND | GND | GND |
+| VCC (5 V) | VIN / 5V | 5V | 5V | VIN | VIN |
+| EN | GPIO 26 | GPIO 3 | GPIO 5 | GPIO 16 (D0) | GPIO 18 (D7) |
+| IN (data) | GPIO 27 | GPIO 4 | GPIO 9 | GPIO 13 (D7) | GPIO 22 (MOSI) |
+| CLK | GPIO 14 | GPIO 5 | GPIO 7 | GPIO 14 (D5) | GPIO 23 (SCK) |
+| CLA (latch) | GPIO 12 | GPIO 6 | GPIO 6 | GPIO 0 (D3) | GPIO 14 (D3) |
+| Button | GPIO 16 | GPIO 7 | GPIO 4 | GPIO 2 (D4) | GPIO 1 (D6) |
 
 ![Close-up of the input pads: VCC, CLA, CLK, DI (IN), EN, GND](/ikea-led-obegraensad/images/wiring.jpg)
 

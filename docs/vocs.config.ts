@@ -29,6 +29,7 @@ export default defineConfig({
         { text: "Flashing", link: "/getting-started/flashing" },
         { text: "Wi-Fi setup", link: "/getting-started/wifi" },
         { text: "OTA updates", link: "/getting-started/ota" },
+        { text: "ESP32-C6 with Zigbee", link: "/getting-started/esp32-c6-zigbee" },
       ],
     },
     {

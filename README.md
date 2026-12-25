@@ -6,6 +6,12 @@ Home Assistant discovery, DDP and Art-Net.
 
 **[📖 Documentation](https://ph1p.github.io/ikea-led-obegraensad/)** · [Hardware](https://ph1p.github.io/ikea-led-obegraensad/getting-started/hardware) · [Home Assistant](https://ph1p.github.io/ikea-led-obegraensad/integrations/home-assistant) · [HTTP API](https://ph1p.github.io/ikea-led-obegraensad/reference/http-api) · [Releases](https://github.com/ph1p/ikea-led-obegraensad/releases)
 
+> [!NOTE]
+> This is a fork of [ph1p/ikea-led-obegraensad](https://github.com/ph1p/ikea-led-obegraensad) that adds the
+> **DFRobot FireBeetle 2 ESP32-C6** and **Zigbee**: the lamp joins an IKEA Dirigera as a color light, and every color
+> picks a plugin. Start with **[FireBeetle 2 ESP32-C6 with Zigbee](docs/pages/getting-started/esp32-c6-zigbee.mdx)**.
+> The other documentation links lead to the original project, which does not cover these additions.
+
 > [!WARNING]
 > Use this code and these instructions at your own risk. Opening the lamp voids its warranty, and improper wiring
 > can damage the device. Always unplug the lamp before you open it.
@@ -33,12 +39,13 @@ Home Assistant discovery, DDP and Art-Net.
 2. **Flash the firmware** with [PlatformIO](https://platformio.org/):
 
    ```bash
-   git clone https://github.com/ph1p/ikea-led-obegraensad.git
-   cd ikea-led-obegraensad
+   git clone https://github.com/Jac-ckie/ikea-led-obegraensad-C6.git
+   cd ikea-led-obegraensad-C6
    pio run -e esp32dev -t upload
    ```
 
-   Other boards: `esp32c3`, `esp32s3`, `ESP32-wemos`, `nodemcuv2`, `d1_mini`, `d1_mini_pro-ota`.
+   Other boards: `firebeetle2-esp32c6`, `firebeetle2-esp32c6-zigbee`, `esp32c3`, `esp32s3`, `ESP32-wemos`, `nodemcuv2`,
+   `d1_mini`, `d1_mini_pro-ota`.
    See [Flashing](https://ph1p.github.io/ikea-led-obegraensad/getting-started/flashing).
 
 3. **Connect to Wi-Fi.** On first boot the ESP32 opens a network called `IKEA`. Join it and pick your Wi-Fi in the
@@ -60,16 +67,16 @@ top edge and the original controller (U1) at the bottom, which you unsolder.
 
 <img src="docs/public/images/wiring.jpg" alt="Input pads: VCC, CLA, CLK, DI (IN), EN, GND" width="60%" />
 
-|      Panel       | ESP32  | ESP32-C3 | TTGO LoRa32 | NodeMCUv2 | Wemos D1 mini | Lolin D32 (Pro) | Xiao ESP32S3 |
-| :--------------: | :----: | :------: | :---------: | :-------: | :-----------: | :-------------: | :----------: |
-|       GND        |  GND   |   GND    |     GND     |    GND    |      GND      |       GND       |     GND      |
-|       VCC        |   5V   |    5V    |     5V      |    VIN    |      5V       |       USB       |     VUSB     |
-| EN (PIN_ENABLE)  | GPIO26 |  GPIO3   |    IO22     | GPIO16 D0 |   GPIO16 D0   |     GPIO26      |  D4 (GPIO5)  |
-|  IN (PIN_DATA)   | GPIO27 |  GPIO4   |    IO23     | GPIO13 D7 |   GPIO13 D7   |     GPIO27      |  D10 (MOSI)  |
-| CLK (PIN_CLOCK)  | GPIO14 |  GPIO5   |    IO02     | GPIO14 D5 |   GPIO14 D5   |     GPIO14      |   D8 (SCK)   |
-| CLA (PIN_LATCH)  | GPIO12 |  GPIO6   |    IO15     | GPIO0 D3  |   GPIO0 D3    |     GPIO12      |  D5 (GPIO6)  |
-|  BUTTON one end  | GPIO16 |  GPIO7   |    IO21     | GPIO2 D4  |   GPIO2 D4    |     GPIO25      |  D3 (GPIO4)  |
-| BUTTON other end |  GND   |   GND    |     GND     |    GND    |      GND      |       GND       |     GND      |
+|      Panel       | ESP32  | ESP32-C3 | TTGO LoRa32 | NodeMCUv2 | Wemos D1 mini | Lolin D32 (Pro) | Xiao ESP32S3 | FireBeetle 2 ESP32-C6 |
+| :--------------: | :----: | :------: | :---------: | :-------: | :-----------: | :-------------: | :----------: | :-------------------: |
+|       GND        |  GND   |   GND    |     GND     |    GND    |      GND      |       GND       |     GND      |          GND          |
+|       VCC        |   5V   |    5V    |     5V      |    VIN    |      5V       |       USB       |     VUSB     |          VIN          |
+| EN (PIN_ENABLE)  | GPIO26 |  GPIO3   |    IO22     | GPIO16 D0 |   GPIO16 D0   |     GPIO26      |  D4 (GPIO5)  |      D7 (GPIO18)      |
+|  IN (PIN_DATA)   | GPIO27 |  GPIO4   |    IO23     | GPIO13 D7 |   GPIO13 D7   |     GPIO27      |  D10 (MOSI)  |     MOSI (GPIO22)     |
+| CLK (PIN_CLOCK)  | GPIO14 |  GPIO5   |    IO02     | GPIO14 D5 |   GPIO14 D5   |     GPIO14      |   D8 (SCK)   |      SCK (GPIO23)     |
+| CLA (PIN_LATCH)  | GPIO12 |  GPIO6   |    IO15     | GPIO0 D3  |   GPIO0 D3    |     GPIO12      |  D5 (GPIO6)  |      D3 (GPIO14)      |
+|  BUTTON one end  | GPIO16 |  GPIO7   |    IO21     | GPIO2 D4  |   GPIO2 D4    |     GPIO25      |  D3 (GPIO4)  |       D6 (GPIO1)      |
+| BUTTON other end |  GND   |   GND    |     GND     |    GND    |      GND      |       GND       |     GND      |          GND          |
 
 Pins are set in `include/constants.h`. The original button can also be used without extra wires, see
 [issue #79](https://github.com/ph1p/ikea-led-obegraensad/issues/79).

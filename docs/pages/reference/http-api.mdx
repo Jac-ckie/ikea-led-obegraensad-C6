@@ -234,6 +234,19 @@ Known issue: on builds without `ENABLE_STORAGE` (ESP8266) this endpoint does not
 so clients wait until their timeout.
 :::
 
+## Zigbee
+
+Only on the [Zigbee build](/getting-started/esp32-c6-zigbee) for the ESP32-C6. Parameters are query
+parameters.
+
+| Request | Effect |
+| --- | --- |
+| `GET /api/zigbee` | Hub status, received colors with their plugins, and the panel signal. |
+| `PATCH /api/zigbee?mode=<mode>&a=<a>&b=<b>&plugin=<id>` | Assign a plugin to a received color. Take `mode`, `a` and `b` from `GET /api/zigbee`. Plugin `0` removes the assignment. |
+| `PATCH /api/zigbee/signal?khz=<2000-10000>&strength=<0-3>&together=<0\|1>` | Change how the panels are driven. |
+| `POST /api/zigbee/search` | Restart and look for a hub for two minutes. |
+| `POST /api/zigbee/reset` | Forget the Wi-Fi network and the hub, then restart. Color assignments are kept. |
+
 ## Firmware update
 
 `/update` serves the OTA update page. See [OTA updates](/getting-started/ota).
