@@ -8,8 +8,8 @@ Home Assistant discovery, DDP and Art-Net.
 
 > [!NOTE]
 > This is a fork of [ph1p/ikea-led-obegraensad](https://github.com/ph1p/ikea-led-obegraensad) that adds the
-> **DFRobot FireBeetle 2 ESP32-C6** and **Zigbee**: the lamp joins an IKEA Dirigera as a color light, and every color
-> picks a plugin. Start with **[FireBeetle 2 ESP32-C6 with Zigbee](docs/pages/getting-started/esp32-c6-zigbee.mdx)**.
+> **DFRobot FireBeetle 2 ESP32-C6** and **Zigbee**: the lamp joins an IKEA Dirigera as a color light, and each of
+> six colors picks a plugin. Start with **[FireBeetle 2 ESP32-C6 with Zigbee](docs/pages/getting-started/esp32-c6-zigbee.mdx)**.
 > The other documentation links lead to the original project, which does not cover these additions.
 
 > [!WARNING]

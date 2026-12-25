@@ -9,7 +9,8 @@ The ESP32-C6 has a Zigbee radio next to Wi-Fi. With the environment `firebeetle2
 lamp joins a Zigbee hub as a color light:
 
 - **On/off and brightness** in the app of the hub control the display.
-- **Every color picks a plugin.** You choose which one on the **Hub Colors** page of the Web GUI.
+- **Six colors pick a plugin:** white, red, yellow, green, blue and pink. You choose which one on the
+  **Hub Colors** page of the Web GUI.
 
 It was tested on one lamp with a DFRobot FireBeetle 2 ESP32-C6 and an IKEA Dirigera. Other Zigbee
 hubs are untested. Matter and Thread are not supported.
@@ -90,18 +91,28 @@ on the **Hub Colors** page.
 
 ### 3. Assign plugins to colors
 
-Open `http://ikea-led.local/` and go to **Hub Colors**. Pick a color for the lamp in the app of your
-hub. It appears on the page, where you choose the plugin for it. Repeat this for every color you want
-to use.
+Open `http://ikea-led.local/` and go to **Hub Colors**. Choose a plugin for each of the six colors,
+then pick a color for the lamp in the app of your hub.
 
-With **Group or remove** you can put similar colors in one group that shares a plugin, and remove
-colors you do not use. A removed color comes back when you pick it again in the app of your hub.
+The app still offers all its shades, because a Zigbee light cannot tell its hub to show fewer. The
+lamp counts every shade as the closest of its six colors:
 
-The lamp stores up to 24 colors. The assignments survive restarts and OTA updates.
+| Color | Shades |
+| --- | --- |
+| White | All whites, pale colors, and amber and candle shades |
+| Red | Red and vivid orange |
+| Yellow | Yellow |
+| Green | Lime to turquoise |
+| Blue | Light blue to dark blue |
+| Pink | Purple, pink and magenta |
+
+White has no plugin at first, so it leaves the running one alone. The assignments survive restarts
+and OTA updates. An update from a version that stored single shades keeps the plugin of the most
+vivid shade of each color, except for white.
 
 A color you pick also works while the [scheduler](https://ph1p.github.io/ikea-led-obegraensad/usage/scheduler)
 runs: with set times, its plugin stays until the next set time. The lamp only reacts to a changed
-color, so to return to the same one later, pick another color first.
+color, not to another shade of the same one, so to return to the same one later, pick another color first.
 
 ## Status LED and BOOT button
 
