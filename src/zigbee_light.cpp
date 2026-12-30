@@ -13,10 +13,9 @@
 #include <esp_system.h>
 #include <esp_wifi.h>
 #include <memory>
-#include <mutex>
-#include <vector>
 
 #include "PluginManager.h"
+#include "fixed_colors.h"
 #include "scheduler.h"
 #include "screen.h"
 #include "storage.h"
@@ -43,11 +42,6 @@ constexpr uint32_t INTERVIEW_MS = 25000;
 constexpr uint8_t MAX_CRASHES = 3;
 constexpr uint32_t STABLE_MS = 90000;
 
-constexpr size_t MAX_COLORS = 24;
-// how far a received color may be from a stored one, in raw attribute units
-constexpr int XY_TOLERANCE = 200; // of 65536
-constexpr int OTHER_TOLERANCE = 2; // hue and saturation of 254, or mireds
-
 // 6500 K to 2000 K, for hubs that send whites as a color temperature
 constexpr uint16_t MIN_MIREDS = 153;
 constexpr uint16_t MAX_MIREDS = 500;
@@ -59,17 +53,29 @@ struct LightState
   uint16_t counter; // changes with every command, also if on and level do not
 };
 
-// Kept as the raw values of the hub instead of RGB: its presets can be so close
-// together that a conversion makes them the same.
-struct LampColor
+// A color as the hub sent it
+struct ReceivedColor
 {
   // ZigbeeColorMode, a and b are hue/saturation, X/Y or mireds/unused
   uint8_t mode;
-  uint8_t plugin; // 0 if no plugin is assigned
   uint16_t a;
   uint16_t b;
-  uint8_t rgb[3]; // only for the Web GUI
-  uint8_t group; // 0 if not in a group, all colors of a group have the same plugin
+
+  void toRgb(uint8_t (&rgb)[3]) const
+  {
+    if (mode == ZIGBEE_COLOR_MODE_CURRENT_X_Y)
+    {
+      xyToRgb(a, b, rgb);
+      return;
+    }
+    // a color temperature is always a white
+    const espRgbColor_t color = mode == ZIGBEE_COLOR_MODE_HUE_SATURATION
+                                    ? espHsvToRgbColor(a, b, 255)
+                                    : espRgbColor_t{255, 255, 255};
+    rgb[0] = color.r;
+    rgb[1] = color.g;
+    rgb[2] = color.b;
+  }
 };
 
 class ColorLight : public ZigbeeColorDimmableLight
@@ -77,10 +83,14 @@ class ColorLight : public ZigbeeColorDimmableLight
 public:
   using ZigbeeColorDimmableLight::ZigbeeColorDimmableLight;
 
-  bool readColor(LampColor &color)
+  bool readColor(ReceivedColor &color)
   {
     color = {};
     color.mode = getLightColorMode();
+    if (color.mode == ZIGBEE_COLOR_MODE_TEMPERATURE)
+    {
+      return true;
+    }
     if (color.mode == ZIGBEE_COLOR_MODE_HUE_SATURATION)
     {
       uint8_t hue = 0;
@@ -92,22 +102,10 @@ public:
       }
       color.a = hue;
       color.b = saturation;
-      setRgb(color, espHsvToRgbColor(hue, saturation, 255));
       return true;
     }
-    if (color.mode == ZIGBEE_COLOR_MODE_TEMPERATURE)
-    {
-      color.a = getLightColorTemperature();
-      setRgb(color, espCTToRgbColor(color.a));
-      return true;
-    }
-    if (!read(EZB_ZCL_ATTR_COLOR_CONTROL_CURRENT_X_ID, color.a) ||
-        !read(EZB_ZCL_ATTR_COLOR_CONTROL_CURRENT_Y_ID, color.b))
-    {
-      return false;
-    }
-    setRgb(color, getLightColor());
-    return true;
+    return read(EZB_ZCL_ATTR_COLOR_CONTROL_CURRENT_X_ID, color.a) &&
+           read(EZB_ZCL_ATTR_COLOR_CONTROL_CURRENT_Y_ID, color.b);
   }
 
 private:
@@ -118,13 +116,6 @@ private:
                                attribute,
                                &value,
                                sizeof(value));
-  }
-
-  static void setRgb(LampColor &color, espRgbColor_t rgb)
-  {
-    color.rgb[0] = rgb.r;
-    color.rgb[1] = rgb.g;
-    color.rgb[2] = rgb.b;
   }
 };
 
@@ -137,6 +128,8 @@ std::atomic<bool> resetRequested{false};
 std::atomic<bool> searchRequested{false};
 std::atomic<bool> portalRequested{false};
 std::atomic<bool> zigbeeRunning{false};
+// whether on/off and brightness of the hub control the display
+std::atomic<bool> followHub{true};
 bool openPortal = false; // asked for with the BOOT button before this start
 
 enum class LampStatus : uint8_t
@@ -202,11 +195,11 @@ bool zigbeePaused = false; // too many crashes
 // what restarted the lamp the last time it was not on purpose, for the page
 String lastCrash;
 
-// used by the Zigbee and the web server task
-std::mutex colorsMutex;
-// every color seen since the start and all with a plugin or a group, oldest first
-std::vector<LampColor> colors;
-int currentColor = -1;
+// The plugin of each fixed color, 0 if it has none. Used by the Zigbee and the web
+// server task.
+std::atomic<uint8_t> colorPlugins[FIXED_COLOR_COUNT];
+// index of the fixed color the lamp is set to, -1 until the hub is known
+std::atomic<int8_t> currentColor{-1};
 
 uint8_t toLevel(uint8_t brightness)
 {
@@ -218,99 +211,66 @@ uint8_t toBrightness(uint8_t level)
   return level >= 254 ? MAX_BRIGHTNESS : level;
 }
 
-bool isUnused(const LampColor &color)
+void storeColors()
 {
-  return color.plugin == 0 && color.group == 0;
+  uint8_t stored[FIXED_COLOR_COUNT];
+  std::copy(std::begin(colorPlugins), std::end(colorPlugins), stored);
+  Preferences preferences;
+  preferences.begin("zigbee-colors");
+  preferences.putBytes("fixed", stored, sizeof(stored));
+  preferences.end();
 }
 
-bool sameColor(const LampColor &first, const LampColor &second)
+// Up to version 8 the lamp stored every shade it received with its plugin. A fixed color
+// takes over the plugin of the most vivid shade that counts as it. White starts without
+// one, so there is a color that changes nothing.
+void convertStoredShades(Preferences &preferences)
 {
-  return first.mode == second.mode && first.a == second.a && first.b == second.b;
-}
-
-// index of the closest known color within the tolerance, -1 if there is none
-int findColor(const LampColor &color)
-{
-  const int tolerance =
-      color.mode == ZIGBEE_COLOR_MODE_CURRENT_X_Y ? XY_TOLERANCE : OTHER_TOLERANCE;
-  int best = -1;
-  int bestDistance = tolerance + 1;
-  for (size_t i = 0; i < colors.size(); i++)
+  struct StoredShade
   {
-    if (colors[i].mode != color.mode)
-    {
-      continue;
-    }
-    const int distance =
-        std::max(abs((int)colors[i].a - color.a), abs((int)colors[i].b - color.b));
-    if (distance < bestDistance)
-    {
-      best = i;
-      bestDistance = distance;
-    }
-  }
-  return best;
-}
-
-// call with colorsMutex locked
-void dissolveSingleGroups()
-{
-  uint8_t members[MAX_COLORS + 2] = {};
-  for (const LampColor &color : colors)
+    uint8_t mode;
+    uint8_t plugin;
+    uint16_t a;
+    uint16_t b;
+    uint8_t rgb[3];
+    uint8_t group;
+  } shades[24];
+  const size_t size = getStoredBytes(preferences, "colors", shades, sizeof(shades));
+  int best[FIXED_COLOR_COUNT] = {};
+  for (size_t i = 0; i < size / sizeof(StoredShade); i++)
   {
-    members[color.group]++;
-  }
-  for (LampColor &color : colors)
-  {
-    if (members[color.group] < 2)
+    uint8_t rgb[3];
+    ReceivedColor{shades[i].mode, shades[i].a, shades[i].b}.toRgb(rgb);
+    const uint8_t color = toFixedColor(rgb);
+    const int saturation = saturationOf(rgb);
+    if (color != WHITE && shades[i].plugin > 0 && saturation > best[color])
     {
-      color.group = 0;
+      best[color] = saturation;
+      colorPlugins[color] = shades[i].plugin;
     }
   }
 }
 
 void loadColors()
 {
-  LampColor stored[MAX_COLORS];
+  uint8_t stored[FIXED_COLOR_COUNT];
   Preferences preferences;
   // read-write creates the namespace on the first start
   preferences.begin("zigbee-colors");
-  const size_t size = getStoredBytes(preferences, "colors", stored, sizeof(stored));
-  preferences.end();
-  std::lock_guard<std::mutex> guard(colorsMutex);
-  colors.assign(stored, stored + size / sizeof(LampColor));
-  for (LampColor &color : colors)
+  const bool known = getStoredBytes(preferences, "fixed", stored, sizeof(stored)) == sizeof(stored);
+  if (known)
   {
-    if (color.group > MAX_COLORS + 1)
-    {
-      color.group = 0;
-    }
-  }
-}
-
-// call with colorsMutex locked
-void storeColors()
-{
-  LampColor stored[MAX_COLORS];
-  size_t count = 0;
-  for (const LampColor &color : colors)
-  {
-    if (!isUnused(color) && count < MAX_COLORS)
-    {
-      stored[count++] = color;
-    }
-  }
-  Preferences preferences;
-  preferences.begin("zigbee-colors");
-  if (count > 0)
-  {
-    preferences.putBytes("colors", stored, count * sizeof(LampColor));
+    std::copy(std::begin(stored), std::end(stored), colorPlugins);
   }
   else
   {
-    preferences.remove("colors");
+    convertStoredShades(preferences);
   }
   preferences.end();
+  if (!known)
+  {
+    storeColors();
+  }
 }
 
 void showPlugin(uint8_t pluginId)
@@ -324,36 +284,21 @@ void showPlugin(uint8_t pluginId)
   pluginManager.setActivePluginById(pluginId);
 }
 
-void handleColor(const LampColor &color)
+void handleColor(const ReceivedColor &received)
 {
-  uint8_t plugin = 0;
+  uint8_t rgb[3];
+  received.toRgb(rgb);
+  const uint8_t color = toFixedColor(rgb);
+  Serial.printf("[Zigbee] color mode %u: %u, %u is %s\n",
+                received.mode,
+                received.a,
+                received.b,
+                FIXED_COLORS[color].name);
+  // another shade of the same color is no change
+  const int8_t before = currentColor.exchange(color);
+  if (before >= 0 && before != color && colorPlugins[color] > 0)
   {
-    std::lock_guard<std::mutex> guard(colorsMutex);
-    int index = findColor(color);
-    if (index < 0)
-    {
-      if (colors.size() >= MAX_COLORS)
-      {
-        const auto unused = std::find_if(colors.begin(), colors.end(), isUnused);
-        if (unused != colors.end())
-        {
-          colors.erase(unused);
-        }
-      }
-      if (colors.size() < MAX_COLORS)
-      {
-        colors.push_back(color);
-        index = colors.size() - 1;
-      }
-    }
-    currentColor = index;
-    plugin = index >= 0 ? colors[index].plugin : 0;
-  }
-  Serial.printf(
-      "[Zigbee] color mode %u: %u, %u, plugin %u\n", color.mode, color.a, color.b, plugin);
-  if (plugin > 0)
-  {
-    showPlugin(plugin);
+    showPlugin(colorPlugins[color]);
   }
 }
 
@@ -640,10 +585,10 @@ bool waitForNetwork(uint32_t timeout)
 void zigbeeTask(void *)
 {
   LightState applied = received;
-  LampColor lastColor = {};
-  if (zigbeeRunning)
+  ReceivedColor color;
+  if (zigbeeRunning && light.readColor(color))
   {
-    light.readColor(lastColor);
+    handleColor(color); // only remembers it
   }
   bool stable = false;
   bool settling = false;
@@ -676,12 +621,13 @@ void zigbeeTask(void *)
     const LightState state = received;
     if (state.counter != applied.counter)
     {
-      if (state.on != applied.on)
+      if (followHub && state.on != applied.on)
       {
         Screen.setPower(state.on);
       }
       // hubs may fade to zero before switching off, that is no new brightness
-      if (state.on && state.level > 0 && state.level != toLevel(Screen.getBaseBrightness()))
+      if (followHub && state.on && state.level > 0 &&
+          state.level != toLevel(Screen.getBaseBrightness()))
       {
         // the screen task applies it together with the scheduled brightness
         Screen.setBaseBrightness(toBrightness(state.level));
@@ -695,10 +641,8 @@ void zigbeeTask(void *)
     if (settling && now - changedAt > SETTLE_MS)
     {
       settling = false;
-      LampColor color;
-      if (light.readColor(color) && !sameColor(color, lastColor))
+      if (light.readColor(color))
       {
-        lastColor = color;
         handleColor(color);
       }
       sendInfo();
@@ -713,7 +657,8 @@ void zigbeeTask(void *)
     }
 
     // report changes made with the Web GUI, MQTT or the button to the hub; the
-    // setters do nothing if the value is the same
+    // setters do nothing if the value is the same. If the lamp does not follow the
+    // hub, this also takes back what the hub just set, so its app shows the real state.
     if (joined && now - changedAt > BRIGHTNESS_STORE_MS)
     {
       light.setLightState(Screen.isPowered());
@@ -731,29 +676,24 @@ void handleGetZigbee(AsyncWebServerRequest *request)
   doc["joined"] = joined.load();
   doc["running"] = zigbeeRunning.load();
   doc["paused"] = zigbeePaused;
+  doc["follow"] = followHub.load();
   doc["signalKhz"] = Screen.getSignalSpeed();
   doc["signalStrength"] = Screen.getSignalStrength();
   doc["signalTogether"] = Screen.isSwitchingTogether();
   doc["crash"] = lastCrash;
   doc["on"] = state.on != 0;
   doc["level"] = state.level;
+  doc["current"] = currentColor.load();
   JsonArray list = doc["colors"].to<JsonArray>();
+  for (uint8_t i = 0; i < FIXED_COLOR_COUNT; i++)
   {
-    std::lock_guard<std::mutex> guard(colorsMutex);
-    doc["current"] = currentColor;
-    for (const LampColor &color : colors)
+    JsonObject entry = list.add<JsonObject>();
+    entry["name"] = FIXED_COLORS[i].name;
+    entry["plugin"] = colorPlugins[i].load();
+    JsonArray rgb = entry["rgb"].to<JsonArray>();
+    for (uint8_t channel : FIXED_COLORS[i].rgb)
     {
-      JsonObject entry = list.add<JsonObject>();
-      entry["mode"] = color.mode;
-      entry["a"] = color.a;
-      entry["b"] = color.b;
-      entry["plugin"] = color.plugin;
-      entry["group"] = color.group;
-      JsonArray rgb = entry["rgb"].to<JsonArray>();
-      for (uint8_t channel : color.rgb)
-      {
-        rgb.add(channel);
-      }
+      rgb.add(channel);
     }
   }
   String output;
@@ -761,186 +701,31 @@ void handleGetZigbee(AsyncWebServerRequest *request)
   request->send(200, "application/json", output);
 }
 
-// assigns a plugin to a color that was received before and to its group, plugin 0
-// removes it
+// assigns a plugin to a fixed color, plugin 0 removes it
 void handleSetColor(AsyncWebServerRequest *request)
 {
-  const int pluginId = request->arg("plugin").toInt();
-  LampColor wanted = {};
-  wanted.mode = request->arg("mode").toInt();
-  wanted.a = request->arg("a").toInt();
-  wanted.b = request->arg("b").toInt();
-
-  bool show = false;
-  bool found = false;
-  if (pluginId >= 0 && pluginId <= (int)pluginManager.getNumPlugins())
-  {
-    std::lock_guard<std::mutex> guard(colorsMutex);
-    for (size_t i = 0; i < colors.size(); i++)
-    {
-      if (sameColor(colors[i], wanted))
-      {
-        found = true;
-        const uint8_t group = colors[i].group;
-        for (size_t j = 0; j < colors.size(); j++)
-        {
-          if (j == i || (group > 0 && colors[j].group == group))
-          {
-            colors[j].plugin = pluginId;
-            show = show || (pluginId > 0 && (int)j == currentColor);
-          }
-        }
-        storeColors();
-        break;
-      }
-    }
-  }
-  if (!found)
+  const int color = request->hasArg("color") ? request->arg("color").toInt() : -1;
+  const int pluginId = request->hasArg("plugin") ? request->arg("plugin").toInt() : -1;
+  if (color < 0 || color >= FIXED_COLOR_COUNT || pluginId < 0 ||
+      pluginId > (int)pluginManager.getNumPlugins())
   {
     sendJsonError(request, 422, "Unknown color or plugin");
     return;
   }
-  if (show)
+  colorPlugins[color] = pluginId;
+  storeColors();
+  if (pluginId > 0 && color == currentColor)
   {
     showPlugin(pluginId);
   }
   sendJsonSuccess(request, "Color saved");
-}
-
-enum class ColorAction : uint8_t
-{
-  Group,
-  Ungroup,
-  Remove
-};
-
-// Applies the action to the listed colors, written as mode-a-b and separated by commas.
-// Returns false without a change if one is unknown or there is nothing to group.
-// Call with colorsMutex locked.
-bool changeColors(const char *list, ColorAction action)
-{
-  std::vector<bool> chosen(colors.size(), false);
-  size_t count = 0;
-  while (list && *list)
-  {
-    unsigned mode = 0;
-    unsigned a = 0;
-    unsigned b = 0;
-    if (sscanf(list, "%u-%u-%u", &mode, &a, &b) != 3)
-    {
-      return false;
-    }
-    LampColor wanted = {};
-    wanted.mode = mode;
-    wanted.a = a;
-    wanted.b = b;
-    const auto color =
-        std::find_if(colors.begin(), colors.end(), [&wanted](const LampColor &c) {
-          return sameColor(c, wanted);
-        });
-    if (color == colors.end())
-    {
-      return false;
-    }
-    const size_t index = color - colors.begin();
-    count += !chosen[index];
-    chosen[index] = true;
-    list = strchr(list, ',');
-    if (list)
-    {
-      list++;
-    }
-  }
-  if (count < (action == ColorAction::Group ? 2 : 1))
-  {
-    return false;
-  }
-
-  uint8_t group = 0;
-  uint8_t plugin = 0;
-  if (action == ColorAction::Group)
-  {
-    // one more number than colors, so one is always free
-    bool used[MAX_COLORS + 2] = {};
-    for (const LampColor &color : colors)
-    {
-      used[color.group] = true;
-    }
-    for (group = 1; used[group]; group++)
-    {
-    }
-    // what the lamp shows for the current color stays, otherwise the oldest one wins
-    for (size_t i = 0; i < colors.size(); i++)
-    {
-      if (chosen[i] && colors[i].plugin > 0 && (plugin == 0 || (int)i == currentColor))
-      {
-        plugin = colors[i].plugin;
-      }
-    }
-  }
-
-  // backwards, so removing one does not move those still to come
-  for (int i = (int)colors.size() - 1; i >= 0; i--)
-  {
-    if (!chosen[i])
-    {
-      continue;
-    }
-    if (action == ColorAction::Remove)
-    {
-      colors.erase(colors.begin() + i);
-      if (currentColor == i)
-      {
-        currentColor = -1;
-      }
-      else if (currentColor > i)
-      {
-        currentColor--;
-      }
-      continue;
-    }
-    colors[i].group = group;
-    if (action == ColorAction::Group)
-    {
-      colors[i].plugin = plugin;
-    }
-  }
-  dissolveSingleGroups();
-  storeColors();
-  return true;
-}
-
-void handleChangeColors(AsyncWebServerRequest *request, ColorAction action)
-{
-  const String list = request->arg("colors");
-  bool changed = false;
-  uint8_t plugin = 0;
-  {
-    std::lock_guard<std::mutex> guard(colorsMutex);
-    const uint8_t before = currentColor >= 0 ? colors[currentColor].plugin : 0;
-    changed = changeColors(list.c_str(), action);
-    if (changed && currentColor >= 0 && colors[currentColor].plugin != before)
-    {
-      plugin = colors[currentColor].plugin;
-    }
-  }
-  if (!changed)
-  {
-    sendJsonError(request, 422, "Unknown colors");
-    return;
-  }
-  // the current color got the plugin of its new group
-  if (plugin > 0)
-  {
-    showPlugin(plugin);
-  }
-  sendJsonSuccess(request, "Colors saved");
 }
 } // namespace
 
 void initZigbeeWeb(AsyncWebServer &server)
 {
   loadColors();
+  followHub = getFlag("follow", 1) > 0;
   server.on("/zigbee", HTTP_GET, [](AsyncWebServerRequest *request) {
     // the page is part of the Web GUI, this keeps the old address working
     request->redirect("/#/zigbee");
@@ -953,14 +738,16 @@ void initZigbeeWeb(AsyncWebServer &server)
     sendJsonSuccess(request, "Restarting to look for a hub");
     searchRequested = true;
   });
-  server.on("/api/zigbee/group", HTTP_POST, [](AsyncWebServerRequest *request) {
-    handleChangeColors(request, ColorAction::Group);
-  });
-  server.on("/api/zigbee/ungroup", HTTP_POST, [](AsyncWebServerRequest *request) {
-    handleChangeColors(request, ColorAction::Ungroup);
-  });
-  server.on("/api/zigbee/remove", HTTP_POST, [](AsyncWebServerRequest *request) {
-    handleChangeColors(request, ColorAction::Remove);
+  server.on("/api/zigbee/follow", HTTP_PATCH, [](AsyncWebServerRequest *request) {
+    const String enabled = request->arg("enabled");
+    if (enabled != "0" && enabled != "1")
+    {
+      sendJsonError(request, 422, "enabled must be 0 or 1");
+      return;
+    }
+    followHub = enabled == "1";
+    setFlag("follow", followHub);
+    sendJsonSuccess(request, "Saved");
   });
   server.on("/api/zigbee/signal", HTTP_PATCH, [](AsyncWebServerRequest *request) {
     if (!request->hasArg("khz") || !request->hasArg("strength") ||
